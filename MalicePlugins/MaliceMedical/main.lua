@@ -149,6 +149,28 @@ local function record_dispatch(message)
 	push_history(dispatch_history, message, 20)
 	persist()
 end
+local last_voice_stage
+local last_eta_voice_bucket
+local function play_voice_clip(name)
+	malice.run(function()
+		local ok, result = pcall(malice.play, "audio/" .. name, 0.88)
+		if not ok then malice.log("EMS voice clip failed: %s", tostring(result)) end
+	end)
+end
+local function announce_voice_stage(stage)
+	if last_voice_stage == stage then return end
+	last_voice_stage = stage
+	last_eta_voice_bucket = nil
+	local clips = {
+		["En route"] = "dispatch.wav",
+		["On scene"] = "on_scene.wav",
+		["Transporting"] = "transport.wav",
+		["At hospital"] = "hospital.wav",
+	}
+	local clip = clips[stage]
+	if clip then play_voice_clip(clip) end
+end
+
 local function queue_radio_alert(priority, message)
 	local level = math.max(1, math.min(4, math.tointeger(priority) or 3))
 	table.insert(radio_alerts, 1, {at = malice.now(), priority = level, message = tostring(message)})
@@ -193,6 +215,20 @@ end
 
 local function distance(p)
 	return malice.where(p):distance(malice.where())
+end
+
+local function estimate_call_eta()
+	if not incident or not alive(incident.ped) then return nil end
+	local destination
+	if incident.stage == "Transporting" then
+		if not hospital_destination then return nil end
+		destination = hospital_destination
+	else
+		destination = malice.where(incident.ped)
+	end
+	local origin = ambulance and malice.exists(ambulance) and malice.where(ambulance) or malice.where()
+	local metres = origin:distance(destination)
+	return math.max(1, math.ceil((metres * 1.25 / 10.0 + 20.0) / 60.0))
 end
 
 local function health_of(p)
@@ -390,6 +426,7 @@ local function load_stretcher_into_ambulance()
 		if alive(member) then game.TASK_GO_TO_ENTITY(member, ambulance, -1, 2.5, 1.0) end
 	end
 	incident.stage = "Transporting"
+	announce_voice_stage("Transporting")
 	set_status(4)
 	if not nearest_hospital_route() then malice.notify("Register a hospital interior to enable automatic routing.") end
 	if stretcher_row then stretcher_row:set("Patient + stretcher secured in ambulance") end
@@ -471,6 +508,7 @@ local function load_patient()
 			return malice.notify("Patient could not enter the ambulance. Check the rear access and try again.")
 		end
 		incident.stage = "Transporting"
+		announce_voice_stage("Transporting")
 		set_status(4)
 		if not nearest_hospital_route() then malice.notify("Register a hospital interior to enable automatic routing.") end
 		patient_row:set("Patient loaded | Transporting")
@@ -572,6 +610,8 @@ end
 local function remove_incident()
 	if incident and incident.mark then incident.mark:remove() end
 	incident = nil
+	last_voice_stage = nil
+	last_eta_voice_bucket = nil
 end
 
 local function radio_log(message)
@@ -676,6 +716,7 @@ local function request_call()
 	malice.notify("DISPATCH OFFER: %s near %s. %d nearby calls. D-pad UP/DOWN selects; RIGHT accepts; LEFT declines.",
 		priority, street, #candidates)
 	malice.sound("good")
+	play_voice_clip("incoming.wav")
 end
 
 local next_dispatch_at = 0
@@ -716,6 +757,8 @@ local function accept_call()
 	record_dispatch(("ASSIGNED | %s | %s"):format(o.priority, malice.street(malice.where(o.ped)) or "Unknown location"))
 	award_xp(20, "Dispatch assignment")
 	set_status(2)
+	announce_voice_stage("En route")
+	last_eta_voice_bucket = nil
 	persist()
 	malice.send("malice-medical:dispatch", ("EMS-%02d"):format(unit_number), incident.ped, incident.priority)
 	broadcast_radio(("Dispatch assigned: %s | %s. Proceed to patient."):format(incident.complaint, incident.priority))
@@ -766,6 +809,7 @@ local function examine_patient()
 		bleeding and "Bleeding risk identified" or "No bleeding indicator", hp, max_hp)
 	if incident and incident.ped == target then
 		incident.stage = "On scene"
+		announce_voice_stage("On scene")
 		set_status(3)
 	end
 end
@@ -801,7 +845,7 @@ local function record_field_assessment(target)
 	career.examinations = career.examinations + 1
 	last_exam = ("PRIMARY SURVEY | %s | %s | HP %d/%d"):format(survey.condition, responsiveness, hp, max_hp)
 	if exam_row then exam_row:set(last_exam) end
-	if incident and incident.ped == target then incident.stage = "On scene"; set_status(3) end
+	if incident and incident.ped == target then incident.stage = "On scene"; announce_voice_stage("On scene"); set_status(3) end
 	persist()
 	malice.notify("PRIMARY SURVEY | %s | %s | Circulation: %s | %s | HP %d/%d. Breathing/pulse/BP/SpO2 are not exposed as real vitals by this SDK.", survey.condition, responsiveness, circulation, survey.bleeding, hp, max_hp)
 end
@@ -1373,6 +1417,7 @@ local function complete_hospital_handoff()
 		if hospital_mark then hospital_mark:remove() hospital_mark = nil end
 		hospital_destination = nil
 		set_status(5)
+		announce_voice_stage("At hospital")
 		patient_row:set("Hospital admission in progress")
 		if hospital_patient_row then hospital_patient_row:set("Admitted | Awaiting hospital treatment") end
 		malice.send("malice-medical:handoff", ("EMS-%02d"):format(unit_number), patient, "admitted")
@@ -1647,6 +1692,103 @@ local radio_hud = malice.text("", 0.02, 0.08, {
 local radio_hint = malice.text("", 0.02, 0.12, {
 	size = 23, color = 0xffffff, outline = true
 })
+
+-- A separate in-game dispatch detail screen; it never opens the EMS management menu.
+local call_screen_open = false
+local call_screen_combo_at = -1
+local call_screen_panel = malice.panel(0.02, 0.205, 0.44, 0.47, {
+	hidden = true, color = 0x0b0f16, alpha = 0.94, round = 20
+})
+local call_screen_header = malice.panel(0.02, 0.205, 0.44, 0.065, {
+	hidden = true, color = 0x176b86, alpha = 1, round = 20
+})
+local call_screen_title = malice.text("", 0.04, 0.225, {
+	size = 27, color = 0xffffff, font = "heavy", outline = true
+})
+local call_screen_rows = {}
+for i = 1, 8 do
+	call_screen_rows[i] = malice.text("", 0.04, 0.29 + (i - 1) * 0.039, {
+		size = 21, color = 0xffffff, outline = true
+	})
+end
+local call_screen_footer = malice.text("", 0.04, 0.625, {
+	size = 19, color = 0xcbd4dc, outline = true
+})
+local function call_screen_refresh()
+	if not call_screen_open then return end
+	local subject = incident and incident.ped or offer and offer.ped
+	local lines = {}
+	if incident and alive(incident.ped) then
+		local patient = incident.ped
+		local hp, max_hp = health_of(patient)
+		local record = patient_records[patient] or {}
+		local condition = record.condition or "NOT ASSESSED"
+		if hp and max_hp then
+			local ratio = hp / max_hp
+			condition = record.condition or (ratio <= 0.25 and "CRITICAL" or ratio <= 0.50 and "SERIOUS" or ratio <= 0.75 and "MODERATE" or "MINOR")
+		end
+		local street, crossing = malice.street(malice.where(patient))
+		local location = street or "Unknown street"
+		if crossing then location = location .. " / " .. crossing end
+		local eta = estimate_call_eta()
+		local eta_text
+		if incident.stage == "On scene" then eta_text = "ON SCENE"
+		elseif incident.stage == "Transporting" then eta_text = eta and ("HOSPITAL ~%d MIN"):format(eta) or "NO HOSPITAL ROUTE"
+		else eta_text = eta and ("SCENE ~%d MIN"):format(eta) or "AMBULANCE NOT DEPLOYED" end
+		local crew_count = 0
+		for _, member in ipairs(crew) do if alive(member) then crew_count = crew_count + 1 end end
+		lines = {
+			"CALL: " .. tostring(incident.complaint or "Medical emergency"),
+			"PRIORITY: " .. tostring(incident.priority or "UNASSIGNED"),
+			"STATUS: " .. tostring(incident.stage or "DISPATCHED"),
+			"LOCATION: " .. location,
+			"PATIENT: " .. (hp and ("%s | %d/%d HP"):format(condition, hp, max_hp) or condition),
+			"RANGE: " .. ("%.0f METRES"):format(distance(patient)),
+			"AMBULANCE ETA: " .. eta_text,
+			"CREW: " .. ("%d ASSIGNED | EMS-%02d"):format(crew_count, unit_number),
+		}
+	elseif offer and alive(offer.ped) then
+		local street = malice.street(malice.where(offer.ped)) or "Unknown street"
+		lines = {
+			"CALL: " .. tostring(offer.complaint or "Medical emergency"),
+			"PRIORITY: " .. tostring(offer.priority or "UNASSIGNED"),
+			"STATUS: INCOMING OFFER",
+			"LOCATION: " .. street,
+			"PATIENT: AWAITING ACCEPTANCE",
+			"RANGE: " .. ("%.0f METRES"):format(distance(offer.ped)),
+			"AMBULANCE ETA: ACCEPT CALL TO ESTIMATE",
+			"DISPATCH: D-PAD RIGHT ACCEPT | LEFT DECLINE",
+		}
+	else
+		lines = {
+			"CALL: NO ACTIVE DISPATCH",
+			"PRIORITY: --",
+			"STATUS: UNIT STANDBY",
+			"LOCATION: --",
+			"PATIENT: --",
+			"RANGE: --",
+			"AMBULANCE ETA: --",
+			("UNIT: EMS-%02d | %s"):format(unit_number, statuses[status_index]),
+		}
+	end
+	call_screen_title:set("EMS DISPATCH  /  CALL DETAILS")
+	for i = 1, 8 do call_screen_rows[i]:set("%s", lines[i] or "") end
+	call_screen_footer:set("L3 + TRIANGLE TOGGLE     CIRCLE CLOSE")
+end
+local function call_screen_show(on)
+	call_screen_open = on
+	call_screen_panel:show(on)
+	call_screen_header:show(on)
+	if on then
+		call_screen_title:set("EMS DISPATCH  /  CALL DETAILS")
+		call_screen_footer:set("L3 + TRIANGLE TOGGLE     CIRCLE CLOSE")
+		call_screen_refresh()
+	else
+		call_screen_title:set("")
+		call_screen_footer:set("")
+		for _, row in ipairs(call_screen_rows) do row:set("") end
+	end
+end
 
 
 -- ---- Malice-PD-style EMS settings UI ----
@@ -1933,13 +2075,18 @@ local function ems_button(name)
 	return true
 end
 malice.every(0.08, function()
-	if ems_ui_open then
+	if call_screen_open then
+		pad.take("circle", "l3", "triangle")
+		call_screen_refresh()
+	elseif ems_ui_open then
 		pad.take("up", "down", "left", "right", "cross", "circle", "l3")
 		ems_draw()
 	else
 		ems_panel:show(false)
 		ems_header:show(false)
 		ems_highlight:show(false)
+		call_screen_panel:show(false)
+		call_screen_header:show(false)
 	end
 end)
 
@@ -1970,7 +2117,29 @@ end)
 
 -- Dispatch offer controls and radio PTT use the controller without opening a menu.
 malice.on("button", function(name)
-	-- Malice-PD shortcut: L3 + Circle opens/closes the full EMS settings panel.
+	if call_screen_open then
+		if (name == "l3" or name == "triangle") and pad.down("l3") and pad.down("triangle") then
+			local now = malice.now()
+			if now - call_screen_combo_at < 0.45 then return end
+			call_screen_combo_at = now
+			call_screen_show(false)
+			pad.take()
+			return
+		elseif name == "circle" then
+			call_screen_show(false)
+			pad.take()
+		end
+		return
+	end
+	-- L3 + Triangle opens the separate live dispatch details screen.
+	if (name == "l3" or name == "triangle") and pad.down("l3") and pad.down("triangle") then
+		local now = malice.now()
+		if now - call_screen_combo_at < 0.45 then return end
+		call_screen_combo_at = now
+		call_screen_show(true)
+		pad.take("circle", "l3", "triangle")
+		return
+	end
 	if name == "l3" or name == "circle" then
 		if pad.down("l3") and pad.down("circle") then
 			local now = malice.now()
@@ -2028,6 +2197,14 @@ end)
 -- Radio monitor: L1 is the default push-to-talk key. The SDK exposes controller
 -- button state and local sound playback, but not microphone capture or network voice.
 malice.every(0.05, function()
+	if call_screen_open then
+		pad.take("circle", "l3", "triangle")
+		transmitting = false
+		radio_hud:set("")
+		radio_hint:set("")
+		call_screen_refresh()
+		return
+	end
 	if ems_ui_open then
 		pad.take("l1", "up", "down", "left", "right", "cross", "circle", "l3")
 		transmitting = false
@@ -2062,6 +2239,20 @@ malice.every(0.05, function()
 		patient_row:set("%s | %.0f m", incident.stage, distance(incident.ped))
 	elseif not incident then
 		patient_row:set("No active patient")
+	end
+end)
+
+malice.every(30, function()
+	if not on_duty or not incident or not alive(incident.ped)
+		or (incident.stage ~= "En route" and incident.stage ~= "Transporting") then
+		last_eta_voice_bucket = nil
+		return
+	end
+	local eta = estimate_call_eta()
+	if eta and eta >= 1 and eta <= 5
+		and (last_eta_voice_bucket == nil or eta < last_eta_voice_bucket) then
+		last_eta_voice_bucket = eta
+		play_voice_clip(("eta_%d.wav"):format(eta))
 	end
 end)
 
@@ -2160,8 +2351,13 @@ malice.on("unload", function()
 	ems_title:remove()
 	ems_footer:remove()
 	for _, row in ipairs(ems_rows) do row.name:remove(); row.value:remove() end
+	for _, row in ipairs(call_screen_rows) do row:remove() end
+	call_screen_panel:remove()
+	call_screen_header:remove()
+	call_screen_title:remove()
+	call_screen_footer:remove()
 	radio_hud:remove()
 	radio_hint:remove()
 end)
 
-malice.notify("Malice Medical loaded. Press L3 + Circle for the EMS menu. Hold L1 + a face button for quick radio calls.")
+malice.notify("Malice Medical loaded. L3 + Circle: EMS menu | L3 + Triangle: live call details | D-pad Right: radio | L1 + face: quick calls.")
