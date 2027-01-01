@@ -2405,8 +2405,8 @@ patient_ui.open_interaction = function(target)
 			if fatal then begin_patient_care("CPR", target)
 			else malice.notify("CPR not indicated: patient is responsive. Continue assessment and treatment.") end
 		end},
-		{label = "NURSE: CHECK PATIENT / VITALS", run = function() patient_ui.helpers.patient_ui.helpers.order_medical_staff(2, target, "Nurse", "assess") end},
-		{label = "DOCTOR: ASSESS + TREAT", run = function() patient_ui.helpers.patient_ui.helpers.order_medical_staff(1, target, "Doctor", "treat") end},
+		{label = "NURSE: CHECK PATIENT / VITALS", run = function() patient_ui.helpers.order_medical_staff(2, target, "Nurse", "assess") end},
+		{label = "DOCTOR: ASSESS + TREAT", run = function() patient_ui.helpers.order_medical_staff(1, target, "Doctor", "treat") end},
 	}
 	patient_ui.selected = 1
 	patient_ui.open = true
@@ -2455,7 +2455,7 @@ patient_ui.update_monitor = function()
 	patient_ui.monitor_header:show(true)
 end
 
-patient_ui.helpers.patient_ui.helpers.request_patient_vitals = function()
+patient_ui.helpers.request_patient_vitals = function()
 	local target = incident and incident.ped or patient_ui.target or last_examined_patient
 	if not valid_person(target) then return malice.notify("No active patient to monitor.") end
 	local hp, max_hp, bp, oxygen, condition, ratio = patient_ui.vitals_estimate(target)
@@ -2478,7 +2478,7 @@ malice.every(0.35, function()
 		patient_ui.aim_hint:set("")
 		patient_ui.draw()
 	else
-		local target = patient_ui.patient_ui.aimed_injured_patient()
+		local target = patient_ui.aimed_injured_patient()
 		if target and not ems_ui_open and not radio_prompt_open and not call_screen_open then
 			patient_ui.aim_hint:set("EMS PATIENT  |  X INTERACT")
 		else
