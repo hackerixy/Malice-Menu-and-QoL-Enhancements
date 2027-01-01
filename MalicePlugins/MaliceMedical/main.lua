@@ -1791,6 +1791,80 @@ local function call_screen_show(on)
 end
 
 
+-- ---- Contextual GTA-style EMS radio prompt (separate from management menu) ----
+local radio_prompt_open = false
+local radio_prompt_selected = 1
+local radio_prompt_combo_at = -1
+local radio_prompt_actions = {
+	{label = "REQUEST BACKUP", hint = "Dispatch, request another medical unit.", run = function() broadcast_radio("Requesting backup at my location.") end},
+	{label = "PATIENT CRITICAL", hint = "Request advanced medical support.", run = function() broadcast_radio("Patient critical. Requesting advanced support.") end},
+	{label = "REQUEST HOSPITAL", hint = "Request hospital destination.", run = function() broadcast_radio("Dispatch, requesting nearest hospital for patient transport.") end},
+	{label = "TRANSPORTING", hint = "Advise dispatch patient is aboard.", run = function() broadcast_radio("Patient loaded. Transporting to hospital waypoint.") end},
+	{label = "UNIT AVAILABLE", hint = "Mark this unit available.", run = function() set_status(1); broadcast_radio("10-8 | Unit available for new assignment.") end},
+	{label = "10-4 ACKNOWLEDGE", hint = "Acknowledge the last radio message.", run = function() broadcast_radio("10-4 | Message received and acknowledged.") end},
+}
+local radio_prompt_panel = malice.panel(0.675, 0.56, 0.305, 0.34, {
+	hidden = true, color = 0x0b0f16, alpha = 0.94, round = 16
+})
+local radio_prompt_header = malice.panel(0.675, 0.56, 0.305, 0.055, {
+	hidden = true, color = 0x176b86, alpha = 1, round = 16
+})
+local radio_prompt_title = malice.text("", 0.69, 0.574, {
+	size = 25, color = 0xffffff, font = "heavy", outline = true
+})
+local radio_prompt_rows = {}
+for i = 1, #radio_prompt_actions do
+	radio_prompt_rows[i] = malice.text("", 0.695, 0.625 + (i - 1) * 0.039, {
+		size = 22, color = 0xffffff, outline = true
+	})
+end
+local radio_prompt_footer = malice.text("", 0.69, 0.865, {
+	size = 17, color = 0xcbd4dc, outline = true
+})
+local function radio_prompt_draw()
+	if not radio_prompt_open then return end
+	radio_prompt_title:set("EMS RADIO  |  EMS-%02d", unit_number)
+	for i, item in ipairs(radio_prompt_actions) do
+		local row = radio_prompt_rows[i]
+		row:set("%s%s", i == radio_prompt_selected and "> " or "  ", item.label)
+		row:color(i == radio_prompt_selected and 0x75e6ff or 0xffffff)
+	end
+	radio_prompt_footer:set("UP/DOWN SELECT   CROSS SEND   CIRCLE CLOSE")
+end
+local function radio_prompt_show(on)
+	radio_prompt_open = on
+	radio_prompt_panel:show(on)
+	radio_prompt_header:show(on)
+	if on then radio_prompt_draw()
+	else
+		radio_prompt_title:set("")
+		radio_prompt_footer:set("")
+		for _, row in ipairs(radio_prompt_rows) do row:set("") end
+	end
+end
+local function radio_prompt_button(name)
+	if not radio_prompt_open then return false end
+	if name == "up" then
+		radio_prompt_selected = (radio_prompt_selected - 2) % #radio_prompt_actions + 1
+	elseif name == "down" then
+		radio_prompt_selected = radio_prompt_selected % #radio_prompt_actions + 1
+	elseif name == "circle" or name == "left" then
+		radio_prompt_show(false)
+		pad.take()
+		return true
+	elseif name == "cross" then
+		local item = radio_prompt_actions[radio_prompt_selected]
+		local ok, err = pcall(item.run)
+		if not ok then malice.log("EMS radio prompt failed: %s", tostring(err)); malice.notify("Radio action failed. Check plugin log.") end
+		malice.sound("good")
+		radio_prompt_show(false)
+		pad.take()
+		return true
+	end
+	radio_prompt_draw()
+	return true
+end
+
 -- ---- Malice-PD-style EMS settings UI ----
 -- The original plugin page remains available as a fallback. This custom panel is the
 -- primary EMS interface and uses only the documented Malice drawing/controller APIs.
@@ -2081,7 +2155,12 @@ malice.every(0.08, function()
 	elseif ems_ui_open then
 		pad.take("up", "down", "left", "right", "cross", "circle", "l3")
 		ems_draw()
+	elseif radio_prompt_open then
+		pad.take("up", "down", "cross", "circle", "right")
+		radio_prompt_draw()
 	else
+		radio_prompt_panel:show(false)
+		radio_prompt_header:show(false)
 		ems_panel:show(false)
 		ems_header:show(false)
 		ems_highlight:show(false)
@@ -2131,6 +2210,13 @@ malice.on("button", function(name)
 		end
 		return
 	end
+	if radio_prompt_open then
+		if name == "up" or name == "down" or name == "cross" or name == "circle" or name == "left" then
+			radio_prompt_button(name)
+			pad.take("up", "down", "cross", "circle", "right")
+		end
+		return
+	end
 	-- L3 + Triangle opens the separate live dispatch details screen.
 	if (name == "l3" or name == "triangle") and pad.down("l3") and pad.down("triangle") then
 		local now = malice.now()
@@ -2171,12 +2257,9 @@ malice.on("button", function(name)
 	end
 	if not on_duty then return end
 	if name == "right" and not offer and radio_enabled then
-		ems_show(true)
-		radio_page.parent = ems_pages.root
-		radio_page.selected = 1
-		ems_page = radio_page
-		pad.take("up", "down", "left", "right", "cross", "circle", "l3", "l1")
-		ems_draw()
+		radio_prompt_show(true)
+		radio_prompt_selected = 1
+		pad.take("up", "down", "cross", "circle", "right")
 		return
 	end
 	if offer then
@@ -2203,6 +2286,13 @@ malice.every(0.05, function()
 		radio_hud:set("")
 		radio_hint:set("")
 		call_screen_refresh()
+		return
+	end
+	if radio_prompt_open then
+		pad.take("up", "down", "cross", "circle", "right")
+		transmitting = false
+		radio_hud:set("")
+		radio_hint:set("")
 		return
 	end
 	if ems_ui_open then
@@ -2358,6 +2448,11 @@ malice.on("unload", function()
 	call_screen_footer:remove()
 	radio_hud:remove()
 	radio_hint:remove()
+	radio_prompt_panel:remove()
+	radio_prompt_header:remove()
+	radio_prompt_title:remove()
+	radio_prompt_footer:remove()
+	for _, row in ipairs(radio_prompt_rows) do row:remove() end
 end)
 
-malice.notify("Malice Medical loaded. X: EMS menu | L3 + Triangle: live call details | D-pad Right: radio | L1 + face: quick calls.")
+malice.notify("Malice Medical loaded. X: EMS menu | L3 + Triangle: call details | D-pad Right: on-screen radio prompts | L1 + face: quick calls.")
