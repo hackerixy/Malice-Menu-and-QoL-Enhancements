@@ -10,7 +10,10 @@ A standalone EMS job plugin for Malice Menu, written for the Malice Lua 5.4 plug
 - Unit status and radio channel selection.
 - Canned radio transmissions, inbound radio log and inter-plugin unit/dispatch/patient/handoff events for other local Malice plugins.
 - EMS radio HUD with L1 push-to-talk state indicator and local confirmation tones.
-- Dispatch offers based on nearby NPCs with reduced health, prioritized by severity and distance.
+- Dispatch offers based on nearby NPCs with reduced health, prioritized by severity and distance; the offer board presents up to five nearby candidates, supports D-pad up/down cycling, and keeps accept/decline controls independent of the EMS menu.
+- Persistent dispatch activity log (last 20 events) covering offers, assignment, declines, expiry, shift start, hospital admission, discharge and incident closure.
+- Radio traffic history (last 20 messages) with previous/next log browsing, plus inbound unit-status and dispatch event notifications for local Malice plugins.
+- Persistent career XP and six progression ranks (Cadet, EMT, Paramedic, Senior Paramedic, Medical Supervisor, Field Training Officer). XP is awarded for shift participation, call assignment, successful field treatment/CPR, confirmed admission and discharge.
 - EMS ambulance deployment, map marker, patient loading into an available passenger seat and transport status.
 - GPS waypoint routing with a 30-metre arrival check.
 - Hospital interior allowlist: register a hospital interior while physically inside it; patient handoff is rejected unless the player is currently inside a registered interior.
@@ -51,15 +54,19 @@ The SDK exposes controller button state, local plugin sounds and plugin-to-plugi
 2. Copy the complete `MaliceMedical` folder to `/data/malice/plugins/MaliceMedical/` on the PS5 using FTP.
 3. Ensure the entry file is `/data/malice/plugins/MaliceMedical/main.lua`.
 4. In Malice Menu, open **Plugins**, enable plugins, select **Look for new plugins**, then enable **MaliceMedical**.
-5. Open the plugin page **MALICE MEDICAL | EMS**.
+5. Open the plugin page **MALICE MEDICAL | EMS**. The custom EMS panel opens with **L3 + Circle**; use D-pad Up/Down, Cross to select and Circle to return.
 
 The SDK's own `MalicePlugins/sdk/tools/send.py` can also be used to send a single Lua plugin file, but this project uses a folder layout so the plugin can grow into modules and assets.
 
 ## Controls
 
-- D-pad right: accept a pending dispatch offer.
-- D-pad left: decline a pending dispatch offer.
+- L3 + Circle: open/close the full custom EMS panel (Malice-PD-style).
+- D-pad Up/Down while a dispatch offer is active and the panel is closed: cycle through up to five nearby call candidates.
+- D-pad right: accept the selected dispatch offer.
+- D-pad left: decline the selected dispatch offer.
 - Hold L1 while on duty with Radio Monitor enabled: show the local PTT transmitting state. L1 is captured while the radio monitor is active.
+- Hold L1 + Square/Triangle/Cross/Circle: quick radio calls for backup/critical patient/transporting/unit available.
+- Radio and dispatch histories are browsable from the custom panel. XP/rank is visible under Career & Patient Records.
 
 ## Compatibility and safety
 
