@@ -199,6 +199,7 @@ local function close_shift()
 	if not on_duty then return end
 	on_duty = false
 	transmitting = false
+	hospital_transfer_busy = false
 	offer = nil
 	set_status(6)
 	remove_incident()
