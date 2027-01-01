@@ -173,19 +173,27 @@ local function examine_patient()
 	local hp, max_hp = health_of(target)
 	if not hp then return malice.notify("Patient vitals are unavailable.") end
 	local ratio = hp / max_hp
-	local condition = ratio <= 0.25 and "CRITICAL"
-		or ratio <= 0.50 and "SERIOUS"
-		or ratio <= 0.75 and "MODERATE" or "MINOR"
-	last_exam = ("%s | Health %d/%d"):format(condition, hp, max_hp)
+ 	local injury = ratio <= 0.25 and "Major trauma suspected"
+		or ratio <= 0.50 and "Significant injury suspected"
+		or ratio <= 0.75 and "Minor injury suspected" or "Stable / monitor"
+	local bleeding = ratio <= 0.35
+	local previous = patient_records[target] or {}
+	last_exam = ("%s | %s | %s | HP %d/%d"):format(
+		condition, injury, bleeding and "BLEEDING RISK" or "No active bleed indicator", hp, max_hp)
 	if not patient_records[target] then career.patients = career.patients + 1 end
 	patient_records[target] = {
 		health = hp, maximum = max_hp, condition = condition,
+		injury = injury,
+		bleeding = previous.bleeding == true or bleeding,
+		bleeding_checked = malice.now(),
+		last_treatment = previous.last_treatment,
 		examined_at = malice.now(),
 	}
 	career.examinations = career.examinations + 1
 	persist()
 	exam_row:set(last_exam)
-	malice.notify("Patient examination: %s. Health %d of %d.", condition, hp, max_hp)
+	malice.notify("Triage: %s. %s. %s. Health %d/%d.", condition, injury,
+		bleeding and "Bleeding risk identified" or "No bleeding indicator", hp, max_hp)
 	if incident and incident.ped == target then
 		incident.stage = "On scene"
 		set_status(3)
@@ -280,6 +288,8 @@ local function begin_patient_care(kind)
 					record = patient_records[target] or {}
 					record.last_treatment = malice.now()
 					record.condition = "TREATED"
+					record.bleeding = false
+					record.injury = "Bleeding controlled; reassessment required"
 					patient_records[target] = record
 					persist()
 					malice.notify("Field treatment complete. Patient health: %d / %d. Reassess before transport.", actual_hp, max_hp)
@@ -318,7 +328,7 @@ radio_row = menu.toggle("Radio monitor", true, function(on)
 end)
 menu.button("Request emergency dispatch", request_call)
 menu.button("Examine nearest patient", examine_patient)
-menu.button("Apply field treatment", function() begin_patient_care("Field treatment") end)
+menu.button("Apply field treatment / control bleeding", function() begin_patient_care("Field treatment") end)
 menu.button("Perform CPR / resuscitation", function() begin_patient_care("CPR") end)
 care_row = menu.info("Patient care", "Idle")
 menu.button("Close active incident", close_call)
