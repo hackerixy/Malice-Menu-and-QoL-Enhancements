@@ -1512,6 +1512,7 @@ end
 
 local function close_call()
 	if not incident then return malice.notify("There is no active call.") end
+	remove_stretcher()
 	remove_incident()
 	if hospital_mark then hospital_mark:remove() hospital_mark = nil end
 	hospital_destination = nil
