@@ -301,8 +301,13 @@ local function deploy_ambulance()
 		if not vehicle then return malice.notify("Ambulance model unavailable. Check this GTA build's vehicle model names.") end
 		ambulance = vehicle
 		-- Crew are owned by this plugin and removed with the ambulance.
-		for i, model in ipairs({"s_m_m_paramedic_01", "s_f_y_scrubs_01"}) do
+		for i = 1, 2 do
+			local model = i == 1 and "s_m_m_doctor_01" or "s_f_y_scrubs_01"
 			local ok, member = pcall(malice.spawn_person, model, malice.ahead(4 + i), malice.heading())
+			if (not ok or not member) and i == 1 then
+				-- Fall back to the known paramedic ped if this game build lacks the doctor model.
+				ok, member = pcall(malice.spawn_person, "s_m_m_paramedic_01", malice.ahead(5), malice.heading())
+			end
 			if ok and member then
 				crew[#crew + 1] = member
 				-- Keep the driver and front passenger seats available to the player.
