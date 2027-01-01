@@ -290,6 +290,32 @@ local function deploy_ambulance()
 end
 
 
+local function stage_crew_at_stretcher()
+	if not stretcher or not malice.exists(stretcher) then return end
+	local sent = 0
+	for _, member in ipairs(crew) do
+		if alive(member) then
+			sent = sent + 1
+			malice.run(function()
+				if game.IS_PED_IN_ANY_VEHICLE(member, false, false, false) then
+					game.TASK_LEAVE_ANY_VEHICLE(member, 0, 0)
+					malice.wait_until(function()
+						return not alive(member) or not game.IS_PED_IN_ANY_VEHICLE(member, false, false, false)
+					end, 8)
+				end
+				if not alive(member) or not stretcher or not malice.exists(stretcher) then return end
+				game.TASK_GO_TO_ENTITY(member, stretcher, -1, 1.5, 1.0)
+				local arrived = malice.wait_until(function()
+					return not alive(member) or not stretcher or not malice.exists(stretcher)
+						or malice.where(member):distance(malice.where(stretcher)) <= 2.0
+				end, 25)
+				if arrived and alive(member) then game.TASK_STAND_STILL(member, 15000) end
+			end)
+		end
+	end
+	if sent == 0 then malice.notify("No active backup medics. Deploy backup medical staff for stretcher assistance.") end
+end
+
 local function deploy_physical_stretcher()
 	if not on_duty then return malice.notify("Go on duty first.") end
 	if stretcher and malice.exists(stretcher) then return malice.notify("A physical stretcher is already deployed.") end
@@ -331,7 +357,8 @@ local function load_patient_onto_stretcher()
 	stretcher_patient = target
 	stretcher_loaded_in_ambulance = false
 	if stretcher_row then stretcher_row:set("Patient secured on physical stretcher") end
-	malice.notify("Patient secured on the physical stretcher.")
+	stage_crew_at_stretcher()
+	malice.notify("Patient secured on the physical stretcher. Backup medics are moving to assist.")
 end
 
 local function load_stretcher_into_ambulance()
@@ -359,6 +386,9 @@ local function load_stretcher_into_ambulance()
 		return malice.notify("Stretcher could not be secured to the ambulance. Check rear access and reposition.")
 	end
 	stretcher_loaded_in_ambulance = true
+	for _, member in ipairs(crew) do
+		if alive(member) then game.TASK_GO_TO_ENTITY(member, ambulance, -1, 2.5, 1.0) end
+	end
 	incident.stage = "Transporting"
 	set_status(4)
 	if not nearest_hospital_route() then malice.notify("Register a hospital interior to enable automatic routing.") end
@@ -1553,6 +1583,7 @@ menu.button("Load active patient into ambulance", load_patient)
 menu.button("Deploy physical stretcher", deploy_physical_stretcher)
 menu.button("Load patient onto stretcher", load_patient_onto_stretcher)
 menu.button("Load stretcher into ambulance", load_stretcher_into_ambulance)
+menu.button("Stage crew at stretcher", stage_crew_at_stretcher)
 menu.button("Remove physical stretcher", function() remove_stretcher() end)
 menu.button("Set hospital route from GPS waypoint", set_hospital_destination)
 menu.button("Register current hospital interior", register_current_hospital_interior)
@@ -1737,6 +1768,7 @@ local function ems_build_pages()
 		ems_action("Deploy physical stretcher", deploy_physical_stretcher),
 		ems_action("Load patient onto stretcher", load_patient_onto_stretcher),
 		ems_action("Load stretcher into ambulance", load_stretcher_into_ambulance),
+		ems_action("Stage crew at stretcher", stage_crew_at_stretcher),
 		ems_action("Remove physical stretcher", remove_stretcher),
 		ems_action("Crew follow player", function()
 			if not on_duty then return malice.notify("Go on duty first.") end
