@@ -66,7 +66,8 @@ local care_busy = false
 local last_exam = "No patient examined"
 local radio_history = type(saved.radio_history) == "table" and saved.radio_history or {}
 local dispatch_history = type(saved.dispatch_history) == "table" and saved.dispatch_history or {}
-local radio_history_index, dispatch_history_index = 1, 1
+local radio_alerts = type(saved.radio_alerts) == "table" and saved.radio_alerts or {}
+local radio_history_index, dispatch_history_index, radio_alert_index = 1, 1, 1
 
 -- Forward-declare rows and HUD objects used by callbacks defined below.
 local duty_row, role_row, status_row, channel_row, radio_row
@@ -79,7 +80,7 @@ local function persist()
 		examinations = career.examinations, patients = career.patients,
 		handoffs = career.handoffs,
 		admissions = career.admissions, discharges = career.discharges,
-		xp = career.xp, radio_history = radio_history, dispatch_history = dispatch_history,
+		xp = career.xp, radio_history = radio_history, dispatch_history = dispatch_history, radio_alerts = radio_alerts,
  		trauma_kits = career.trauma_kits, cpr_kits = career.cpr_kits,
 		hospital_interiors = hospital_interiors,
 		role = role_index, channel = channel_index, unit = unit_number,
@@ -97,6 +98,12 @@ local function career_rank()
 	for _, candidate in ipairs(career_ranks) do if career.xp >= candidate.xp then rank = candidate end end
 	return rank
 end
+local function supply_capacity()
+	local rank = career_rank()
+	local tier = 1
+	for index, candidate in ipairs(career_ranks) do if rank == candidate then tier = index end end
+	return 6 + (tier - 1) * 2, 3 + (tier - 1)
+end
 local function award_xp(amount, reason)
 	local before = career_rank().name
 	career.xp = career.xp + math.max(0, math.tointeger(amount) or 0)
@@ -112,6 +119,27 @@ end
 local function record_dispatch(message)
 	push_history(dispatch_history, message, 20)
 	persist()
+end
+local function queue_radio_alert(priority, message)
+	local level = math.max(1, math.min(4, math.tointeger(priority) or 3))
+	table.insert(radio_alerts, 1, {at = malice.now(), priority = level, message = tostring(message)})
+	while #radio_alerts > 8 do table.remove(radio_alerts) end
+	radio_alert_index = 1
+	persist()
+	malice.sound(level == 1 and "bad" or "good")
+	malice.notify("RADIO PRIORITY %d | %s", level, tostring(message))
+end
+local function show_radio_alert(delta)
+	if #radio_alerts == 0 then return malice.notify("No queued radio alerts.") end
+	radio_alert_index = math.max(1, math.min(#radio_alerts, radio_alert_index + delta))
+	local alert = radio_alerts[radio_alert_index]
+	malice.notify("ALERT %d/%d | P%d | %s", radio_alert_index, #radio_alerts, alert.priority or 3, alert.message or "")
+end
+local function clear_radio_alerts()
+	radio_alerts = {}
+	radio_alert_index = 1
+	persist()
+	malice.notify("Radio alert queue cleared.")
 end
 local function show_radio_history(delta)
 	if #radio_history == 0 then return malice.notify("No radio traffic recorded yet.") end
@@ -408,6 +436,54 @@ local function examine_patient()
 	end
 end
 
+local function record_field_assessment(target)
+	if not on_duty then return malice.notify("Go on duty first.") end
+	if not alive(target) then return malice.notify("No living patient available for a primary survey.") end
+	if distance(target) > 8.0 then return malice.notify("Move within 8 metres of the patient.") end
+	local hp, max_hp = health_of(target)
+	if not hp then return malice.notify("Patient health indicator is unavailable.") end
+	local ratio = hp / max_hp
+	local responsiveness = (game.IS_PED_FATALLY_INJURED(target) or game.IS_PED_DEAD_OR_DYING(target, false)) and "UNRESPONSIVE" or "RESPONSIVE"
+	local circulation = ratio <= 0.25 and "SEVERELY COMPROMISED" or ratio <= 0.50 and "COMPROMISED" or "NO GAMEPLAY RED FLAG"
+	local breathing = responsiveness == "UNRESPONSIVE" and "NOT ASSESSABLE" or "NOT EXPOSED BY SDK"
+	local record = patient_records[target] or {}
+	local survey = {at = malice.now(), health = hp, maximum = max_hp, ratio = ratio,
+		condition = ratio <= 0.25 and "CRITICAL" or ratio <= 0.50 and "SERIOUS" or ratio <= 0.75 and "MODERATE" or "MINOR",
+		responsiveness = responsiveness, circulation = circulation, breathing = breathing,
+		bleeding = record.bleeding and "SIMULATED BLEEDING" or "NO BLEED FLAG"}
+	record.field_assessments = record.field_assessments or {}
+	table.insert(record.field_assessments, 1, survey)
+	while #record.field_assessments > 10 do table.remove(record.field_assessments) end
+	record.last_field_assessment = survey
+	patient_records[target] = record
+	last_exam = ("PRIMARY SURVEY | %s | %s | HP %d/%d"):format(survey.condition, responsiveness, hp, max_hp)
+	if exam_row then exam_row:set(last_exam) end
+	persist()
+	malice.notify("PRIMARY SURVEY | %s | %s | Circulation: %s | HP %d/%d. Breathing/pulse/BP/SpO2 are not exposed as real vitals by this SDK.", survey.condition, responsiveness, circulation, hp, max_hp)
+end
+local function examine_patient()
+	if not on_duty then return malice.notify("Go on duty first.") end
+	local target = incident and incident.ped
+	if not alive(target) then
+		local nearby = injured_people(8)
+		target = nearby[1] and nearby[1].ped
+	end
+	if not alive(target) then return malice.notify("No patient close enough to examine.") end
+	record_field_assessment(target)
+end
+local function show_field_assessment(delta)
+	local target = incident and incident.ped
+	if not alive(target) then return malice.notify("No active patient chart.") end
+	local record = patient_records[target] or {}
+	local history = record.field_assessments or {}
+	if #history == 0 then return malice.notify("No primary-survey snapshots recorded.") end
+	local index = math.max(1, math.min(#history, (record.field_assessment_index or 1) + delta))
+	record.field_assessment_index = index
+	patient_records[target] = record
+	local item = history[index]
+	malice.notify("FIELD CHART %d/%d | %s | %s | %s | HP %d/%d | %.0f%%", index, #history, item.condition, item.responsiveness, item.bleeding, item.health, item.maximum, item.ratio * 100)
+end
+
 local function examine_self()
 	local player = malice.me()
 	local hp, max_hp = health_of(player)
@@ -531,6 +607,18 @@ local function begin_patient_care(kind)
 		care_busy = false
 		care_row:set(("%s complete"):format(kind))
 	end)
+end
+
+local function resupply_equipment()
+	if not on_duty then return malice.notify("Go on duty first.") end
+	local id = current_interior_id()
+	if id <= 0 or not hospital_seen[id] then return malice.notify("Equipment resupply requires a registered hospital interior.") end
+	if care_busy or hospital_transfer_busy or hospital_treatment_busy or hospital_assessment_busy then return malice.notify("Finish the current patient procedure before resupplying.") end
+	local trauma_max, cpr_max = supply_capacity()
+	local before_trauma, before_cpr = career.trauma_kits, career.cpr_kits
+	career.trauma_kits, career.cpr_kits = trauma_max, cpr_max
+	persist()
+	malice.notify("EMS loadout replenished | Trauma %d/%d | CPR %d/%d | Rank %s", career.trauma_kits, trauma_max, career.cpr_kits, cpr_max, career_rank().name)
 end
 
 local function current_interior_id()
@@ -821,8 +909,9 @@ local function complete_hospital_handoff()
 		career.admissions = career.admissions + 1
 		record_dispatch(("HOSPITAL ADMISSION | ED BED %d"):format(bed_index))
 		award_xp(20, "Confirmed hospital admission")
-		career.trauma_kits = math.min(6, career.trauma_kits + 2)
-		career.cpr_kits = math.min(3, career.cpr_kits + 1)
+		local trauma_max, cpr_max = supply_capacity()
+		career.trauma_kits = math.min(trauma_max, career.trauma_kits + 2)
+		career.cpr_kits = math.min(cpr_max, career.cpr_kits + 1)
 		persist()
 		remove_incident()
 		if hospital_mark then hospital_mark:remove() hospital_mark = nil end
@@ -1175,20 +1264,31 @@ local function ems_build_pages()
 			function() return channels[channel_index] end),
 		ems_action("Previous radio log", function() show_radio_history(1) end),
 		ems_action("Next radio log", function() show_radio_history(-1) end),
+		ems_action("Previous priority alert", function() show_radio_alert(1) end),
+		ems_action("Next priority alert", function() show_radio_alert(-1) end),
+		ems_action("Clear priority alert queue", clear_radio_alerts),
 		ems_action("Toggle radio monitor", function() radio_enabled = not radio_enabled; if not radio_enabled then transmitting=false end; malice.notify("Radio monitor: %s", radio_enabled and "ON" or "OFF") end,
 			function() return radio_enabled and "ON" or "OFF" end),
 		ems_action("Request backup", function() broadcast_radio("Requesting backup at my location.") end),
 		ems_action("Patient critical", function() broadcast_radio("Patient critical. Requesting advanced support.") end),
 		ems_action("Transporting patient", function() broadcast_radio("Patient loaded. Transporting to hospital waypoint.") end),
-		ems_action("Unit available", function() broadcast_radio("Unit available for new assignment.") end),
+		ems_action("Unit available", function() broadcast_radio("10-8 | Unit available for new assignment.") end),
+		ems_action("10-4 | Acknowledged", function() broadcast_radio("10-4 | Message received and acknowledged.") end),
+		ems_action("10-7 | Out of service", function() set_status(6); broadcast_radio("10-7 | Unit out of service.") end),
+		ems_action("10- en route", function() set_status(2); broadcast_radio("10- en route to assigned call.") end),
 	}
 	field.entries = {
-		ems_action("Examine nearest patient", examine_patient),
+		ems_action("Primary survey / record vitals snapshot", examine_patient),
+		ems_action("Previous field assessment", function() show_field_assessment(1) end),
+		ems_action("Next field assessment", function() show_field_assessment(-1) end),
 		ems_action("Examine own health", examine_self),
 		ems_action("Field treatment / control bleeding", function() begin_patient_care("Field treatment") end),
 		ems_action("CPR / resuscitation", function() begin_patient_care("CPR") end),
-		ems_action("Supplies", function() malice.notify("Trauma kits: %d | CPR kits: %d", career.trauma_kits, career.cpr_kits) end,
-			function() return ("%d trauma | %d CPR"):format(career.trauma_kits, career.cpr_kits) end),
+		ems_action("Supplies / unlocked capacity", function() local tm, cm = supply_capacity(); malice.notify("Trauma kits: %d/%d | CPR kits: %d/%d | Rank: %s", career.trauma_kits, tm, career.cpr_kits, cm, career_rank().name) end,
+			function() local tm, cm = supply_capacity(); return ("%d/%d trauma | %d/%d CPR"):format(career.trauma_kits, tm, career.cpr_kits, cm) end),
+		ems_action("Resupply equipment at hospital", resupply_equipment),
+		ems_action("Previous field assessment", function() show_field_assessment(1) end),
+		ems_action("Next field assessment", function() show_field_assessment(-1) end),
 	}
 	ambulance_ops.entries = {
 		ems_action("Deploy EMS ambulance", deploy_ambulance),
@@ -1244,6 +1344,9 @@ local function ems_build_pages()
 		ems_action("Next dispatch record", function() show_dispatch_history(-1) end),
 		ems_action("Previous radio log", function() show_radio_history(1) end),
 		ems_action("Next radio log", function() show_radio_history(-1) end),
+		ems_action("Previous priority alert", function() show_radio_alert(1) end),
+		ems_action("Next priority alert", function() show_radio_alert(-1) end),
+		ems_action("Clear priority alert queue", clear_radio_alerts),
 		ems_action("Show latest patient examination", function() malice.notify("%s", last_exam) end),
 		ems_action("Hospital interior registry", function() malice.notify("Registered hospital interiors: %d", #hospital_interiors) end),
 	}
@@ -1351,21 +1454,24 @@ end)
 malice.on("malice-medical:radio", function(channel, unit, message)
 	if on_duty and radio_enabled and channel == channels[channel_index] then
 		radio_log(("RX %s | %s: %s"):format(tostring(channel), tostring(unit), tostring(message)))
-		malice.notify("EMS radio [%s] %s: %s", tostring(channel), tostring(unit), tostring(message))
+		local text = tostring(message)
+		local priority = text:lower():find("critical", 1, true) and 1 or text:lower():find("backup", 1, true) and 2 or 3
+		queue_radio_alert(priority, ("%s | %s: %s"):format(tostring(channel), tostring(unit), text))
 	end
 end)
 
 malice.on("malice-medical:unit_status", function(unit, role, status, channel)
 	if on_duty and radio_enabled and channel == channels[channel_index] then
 		radio_log(("UNIT STATUS | %s | %s | %s"):format(tostring(unit), tostring(role), tostring(status)))
-		malice.notify("EMS NETWORK: %s %s | %s", tostring(unit), tostring(role), tostring(status))
+		queue_radio_alert(3, ("UNIT STATUS | %s | %s | %s"):format(tostring(unit), tostring(role), tostring(status)))
 	end
 end)
 
 malice.on("malice-medical:dispatch", function(unit, patient, priority)
 	if on_duty and radio_enabled then
+		local level = tonumber(tostring(priority):match("PRIORITY (%d)")) or 2
 		radio_log(("DISPATCH RX | %s | %s"):format(tostring(unit), tostring(priority)))
-		malice.notify("EMS DISPATCH: %s assigned %s", tostring(unit), tostring(priority))
+		queue_radio_alert(level, ("DISPATCH | %s assigned %s"):format(tostring(unit), tostring(priority)))
 	end
 end)
 
