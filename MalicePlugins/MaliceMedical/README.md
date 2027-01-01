@@ -6,7 +6,7 @@ A standalone EMS job plugin for Malice Menu, written for the Malice Lua 5.4 plug
 
 - Dedicated **MALICE MEDICAL | EMS** plugin page.
 - On-duty / off-duty lifecycle and saved shift statistics.
-- EMT, Paramedic and Medical Supervisor role selection.
+- EMT, Paramedic and Medical Supervisor role selection with configurable EMS unit number.
 - Unit status and radio channel selection.
 - Canned radio transmissions, inbound radio log and inter-plugin unit/dispatch/patient/handoff events for other local Malice plugins.
 - EMS radio HUD with L1 push-to-talk state indicator and local confirmation tones.
