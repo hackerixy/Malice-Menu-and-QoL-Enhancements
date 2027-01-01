@@ -17,7 +17,7 @@
 #define PLUGIN_PANELS 24                /* boxes behind the texts */
 #define PLUGIN_LETTERS 16              /* events from one plugin to the others that are on their way */
 #define PLUGIN_PATH 64                 /* a file in a plugin's folder */
-#define HOST_VERSION 11
+#define HOST_VERSION 12
 
 typedef struct HostGame {
 	uint64_t base;                                              /* where the game is in memory */
@@ -107,6 +107,7 @@ typedef struct HostTable {
 	const HostPanel* panels;
 	const uint32_t* panels_change;          /* counts up after every change */
 	void (*stop)(bool give);                /* after the last unload.  give: nobody uses its memory any more */
+	bool (*busy)(void);                     /* asynchronous host work still owns game callbacks or entity requests */
 } HostTable;
 const HostTable* host_entry(void);
 
