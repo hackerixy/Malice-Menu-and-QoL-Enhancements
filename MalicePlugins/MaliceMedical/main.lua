@@ -54,11 +54,13 @@ local hospital_treatment_busy = false
 local hospital_assessment_busy = false
 local hospital_transfer_busy = false
 local ambulance, ambulance_mark
+local stretcher, stretcher_patient, stretcher_loaded_in_ambulance
+local stretcher_mark, stretcher_row
 local gurney_mark
 local crew = {}
 local siren_mode = 0
 local hospital_mark, hospital_destination
-local remove_ambulance
+local remove_ambulance, remove_stretcher
 local nearest_hospital_route
 local set_status
 local hospital_sites_row, hospital_patient_row, hospital_beds_row, hospital_history_row
@@ -221,7 +223,24 @@ local function injured_people(range)
 	return found
 end
 
+remove_stretcher = function()
+	if stretcher_patient and malice.exists(stretcher_patient) then
+		local drop = stretcher and malice.exists(stretcher) and malice.where(stretcher) or malice.where(stretcher_patient)
+		pcall(game.DETACH_ENTITY, stretcher_patient, false, true)
+		pcall(game.SET_ENTITY_COLLISION, stretcher_patient, true, true, false)
+		pcall(game.SET_ENTITY_COORDS, stretcher_patient, drop, false, false, false, false, 0.0)
+	end
+	if stretcher and malice.exists(stretcher) then
+		pcall(game.DETACH_ENTITY, stretcher, false, true)
+		malice.delete(stretcher)
+	end
+	if stretcher_mark then stretcher_mark:remove() stretcher_mark = nil end
+	stretcher, stretcher_patient, stretcher_loaded_in_ambulance = nil, nil, false
+	if stretcher_row then stretcher_row:set("Not deployed") end
+end
+
 remove_ambulance = function()
+	remove_stretcher()
 	for _, member in ipairs(crew) do if malice.exists(member) then malice.delete(member) end end
 	crew = {}
 	siren_mode = 0
@@ -265,6 +284,85 @@ local function deploy_ambulance()
 		malice.notify("EMS ambulance deployed nearby. Enter it and return to the patient.")
 	end)
 end
+
+
+local function deploy_physical_stretcher()
+	if not on_duty then return malice.notify("Go on duty first.") end
+	if stretcher and malice.exists(stretcher) then return malice.notify("A physical stretcher is already deployed.") end
+	local target = incident and incident.ped
+	if not alive(target) then return malice.notify("Accept or select an active patient first.") end
+	if distance(target) > 8.0 then return malice.notify("Move closer to the active patient before deploying the stretcher.") end
+	local at = game.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(target, vec(0, 1.5, 0))
+	local heading = game.GET_ENTITY_HEADING(target)
+	malice.run(function()
+		local ok, object = pcall(malice.spawn_object, "prop_am_gurney_01a", at, heading)
+		if not ok or not object or not malice.exists(object) then
+			return malice.notify("Physical stretcher could not be created. Check the Malice object-host build and model availability.")
+		end
+		stretcher = object
+		stretcher_mark = malice.mark(object, {style = "objective", icon = "objective"})
+		if stretcher_row then stretcher_row:set("Physical stretcher deployed | Awaiting patient") end
+		malice.notify("Physical hospital stretcher deployed beside the patient.")
+	end)
+end
+
+local function load_patient_onto_stretcher()
+	if not on_duty then return malice.notify("Go on duty first.") end
+	if not stretcher or not malice.exists(stretcher) then return malice.notify("Deploy a physical stretcher first.") end
+	local target = incident and incident.ped
+	if not alive(target) then return malice.notify("No active living patient.") end
+	if stretcher_patient then return malice.notify("A patient is already assigned to this stretcher.") end
+	if game.IS_PED_IN_ANY_VEHICLE(target, false, false, false) then return malice.notify("Patient is already inside a vehicle.") end
+	if malice.where(target):distance(malice.where(stretcher)) > 3.5 then
+		return malice.notify("Move the stretcher within 3.5 metres of the patient.")
+	end
+	local ok = pcall(function()
+		game.ATTACH_ENTITY_TO_ENTITY(target, stretcher, -1, vec(0, 0, 0.78), vec(90, 0, 0), false, false, false, true, 0)
+		game.SET_ENTITY_COLLISION(target, false, false, false)
+	end)
+	if not ok or not game.IS_ENTITY_ATTACHED_TO_ENTITY(target, stretcher) then
+		pcall(game.SET_ENTITY_COLLISION, target, true, true, false)
+		return malice.notify("Patient attachment failed. Reposition the stretcher and retry.")
+	end
+	stretcher_patient = target
+	stretcher_loaded_in_ambulance = false
+	if stretcher_row then stretcher_row:set("Patient secured on physical stretcher") end
+	malice.notify("Patient secured on the physical stretcher.")
+end
+
+local function load_stretcher_into_ambulance()
+	if not on_duty then return malice.notify("Go on duty first.") end
+	if not ambulance or not malice.exists(ambulance) then return malice.notify("Deploy an EMS ambulance first.") end
+	if not stretcher or not malice.exists(stretcher) or not stretcher_patient or not alive(stretcher_patient) then
+		return malice.notify("Deploy the stretcher and secure the active patient on it first.")
+	end
+	if not game.IS_ENTITY_ATTACHED_TO_ENTITY(stretcher_patient, stretcher) then
+		return malice.notify("The patient is no longer secured to the stretcher.")
+	end
+	if malice.where(stretcher):distance(malice.where(ambulance)) > 8.0 then
+		return malice.notify("Bring the ambulance within 8 metres of the stretcher.")
+	end
+	if malice.where():distance(malice.where(ambulance)) > 12.0 then
+		return malice.notify("Move beside the ambulance to supervise stretcher loading.")
+	end
+	local speed = game.GET_ENTITY_SPEED(ambulance)
+	if speed and speed > 1.0 then return malice.notify("Stop the ambulance before loading the stretcher.") end
+	local ok = pcall(function()
+		game.ATTACH_ENTITY_TO_ENTITY(stretcher, ambulance, -1, vec(0, -2.1, 0.85), vec(0, 0, 0), false, false, true, false, 0)
+	end)
+	if not ok or not game.IS_ENTITY_ATTACHED_TO_ENTITY(stretcher, ambulance) then
+		return malice.notify("Stretcher could not be secured to the ambulance. Check rear access and reposition.")
+	end
+	stretcher_loaded_in_ambulance = true
+	incident.stage = "Transporting"
+	set_status(4)
+	if not nearest_hospital_route() then malice.notify("Register a hospital interior to enable automatic routing.") end
+	if stretcher_row then stretcher_row:set("Patient + stretcher secured in ambulance") end
+	patient_row:set("Patient on stretcher | Transporting")
+	malice.send("malice-medical:patient_loaded", ("EMS-%02d"):format(unit_number), stretcher_patient, ambulance)
+	malice.notify("Patient and physical stretcher secured in the ambulance. Drive to the hospital.")
+end
+
 
 local patient_loading_busy = false
 local function load_patient()
@@ -1120,7 +1218,14 @@ local function complete_hospital_handoff()
 		return malice.notify("Hospital not verified: enter a registered hospital interior before handoff.")
 	end
 	local patient = incident.ped
-	if not game.IS_PED_IN_ANY_VEHICLE(patient, false, false, false)
+	local using_stretcher = stretcher_patient == patient and stretcher_loaded_in_ambulance
+		and stretcher and malice.exists(stretcher)
+	if using_stretcher then
+		if not game.IS_ENTITY_ATTACHED_TO_ENTITY(stretcher, ambulance)
+			or not game.IS_ENTITY_ATTACHED_TO_ENTITY(patient, stretcher) then
+			return malice.notify("The patient and stretcher must remain secured inside the ambulance.")
+		end
+	elseif not game.IS_PED_IN_ANY_VEHICLE(patient, false, false, false)
 		or game.GET_VEHICLE_PED_IS_USING(patient, false) ~= ambulance then
 		return malice.notify("The assigned patient must still be inside your EMS ambulance.")
 	end
@@ -1138,34 +1243,52 @@ local function complete_hospital_handoff()
 	if not bed_index then return malice.notify("Emergency department is full. Discharge a patient before accepting another admission.") end
 	hospital_transfer_busy = true
 	patient_row:set(("Hospital transfer in progress | ED bed %d reserved"):format(bed_index))
-	malice.notify("Hospital transfer started. Waiting for patient to exit the ambulance safely.")
-	game.TASK_LEAVE_VEHICLE(patient, ambulance, 0, 0, 0)
+	malice.notify(using_stretcher and "Hospital stretcher handoff started." or "Hospital transfer started. Waiting for patient to exit the ambulance safely.")
 	malice.run(function()
 		local transferred = false
 		local failure_reason = "Patient did not exit the ambulance within 12 seconds."
-		for elapsed = 1, 12 do
-			malice.wait(1)
-			if not on_duty or not alive(patient) or incident == nil or incident.ped ~= patient then
-				failure_reason = "Transfer cancelled because the duty shift or active patient changed."
-				break
+		if using_stretcher then
+			local stretcher_drop = game.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(ambulance, vec(0, -3.0, 0))
+			game.DETACH_ENTITY(stretcher, false, true)
+			game.SET_ENTITY_COORDS(stretcher, stretcher_drop, false, false, false, false, 0.0)
+			local patient_drop = game.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(stretcher, vec(0, 0, 0.78))
+			game.DETACH_ENTITY(patient, false, true)
+			game.SET_ENTITY_COLLISION(patient, true, true, false)
+			game.SET_ENTITY_COORDS(patient, patient_drop, false, false, false, false, 0.0)
+			transferred = not game.IS_ENTITY_ATTACHED_TO_ENTITY(patient, stretcher)
+				and not game.IS_PED_IN_ANY_VEHICLE(patient, false, false, false)
+			if transferred then
+				stretcher_patient = nil
+				stretcher_loaded_in_ambulance = false
+			else
+				failure_reason = "Patient could not be safely detached from the stretcher."
 			end
-			if not ambulance or not malice.exists(ambulance) then
-				failure_reason = "Transfer cancelled because the EMS ambulance is no longer available."
-				break
-			end
-			if malice.where():distance(malice.where(ambulance)) > 12.0 then
-				failure_reason = "Transfer paused because the EMS supervisor moved away from the ambulance."
-				break
-			end
-			local current_speed = game.GET_ENTITY_SPEED(ambulance)
-			if current_speed and current_speed > 1.0 then
-				failure_reason = "Transfer cancelled because the ambulance started moving."
-				break
-			end
-			if not game.IS_PED_IN_ANY_VEHICLE(patient, false, false, false)
-				and distance(patient) <= 12.0 then
-				transferred = true
-				break
+		else
+			game.TASK_LEAVE_VEHICLE(patient, ambulance, 0, 0, 0)
+			for elapsed = 1, 12 do
+				malice.wait(1)
+				if not on_duty or not alive(patient) or incident == nil or incident.ped ~= patient then
+					failure_reason = "Transfer cancelled because the duty shift or active patient changed."
+					break
+				end
+				if not ambulance or not malice.exists(ambulance) then
+					failure_reason = "Transfer cancelled because the EMS ambulance is no longer available."
+					break
+				end
+				if malice.where():distance(malice.where(ambulance)) > 12.0 then
+					failure_reason = "Transfer paused because the EMS supervisor moved away from the ambulance."
+					break
+				end
+				local current_speed = game.GET_ENTITY_SPEED(ambulance)
+				if current_speed and current_speed > 1.0 then
+					failure_reason = "Transfer cancelled because the ambulance started moving."
+					break
+				end
+				if not game.IS_PED_IN_ANY_VEHICLE(patient, false, false, false)
+					and distance(patient) <= 12.0 then
+					transferred = true
+					break
+				end
 			end
 		end
 		if not transferred then
@@ -1206,6 +1329,7 @@ local function complete_hospital_handoff()
 		career.trauma_kits = math.min(trauma_max, career.trauma_kits + 2)
 		career.cpr_kits = math.min(cpr_max, career.cpr_kits + 1)
 		persist()
+		if using_stretcher then remove_stretcher() end
 		remove_incident()
 		if hospital_mark then hospital_mark:remove() hospital_mark = nil end
 		hospital_destination = nil
@@ -1416,6 +1540,10 @@ menu.button("Radio: Unit available", function() broadcast_radio("Unit available 
 menu.button("Request emergency dispatch", request_call)
 menu.button("Deploy EMS ambulance", deploy_ambulance)
 menu.button("Load active patient into ambulance", load_patient)
+menu.button("Deploy physical stretcher", deploy_physical_stretcher)
+menu.button("Load patient onto stretcher", load_patient_onto_stretcher)
+menu.button("Load stretcher into ambulance", load_stretcher_into_ambulance)
+menu.button("Remove physical stretcher", function() remove_stretcher() end)
 menu.button("Set hospital route from GPS waypoint", set_hospital_destination)
 menu.button("Register current hospital interior", register_current_hospital_interior)
 menu.button("Unregister current interior", unregister_current_hospital_interior)
@@ -1459,6 +1587,7 @@ menu.button("Begin hospital treatment", begin_hospital_treatment)
 menu.button("Run discharge assessment", begin_discharge_assessment)
 menu.button("Discharge cleared patient", discharge_hospital_patient)
 ambulance_row = menu.info("EMS vehicle", "No EMS vehicle deployed")
+stretcher_row = menu.info("Physical stretcher", "Not deployed")
 menu.button("Return / remove EMS ambulance", remove_ambulance)
 menu.button("Examine nearest patient", examine_patient)
 menu.button("Examine own health", examine_self)
@@ -1595,6 +1724,10 @@ local function ems_build_pages()
 	ambulance_ops.entries = {
 		ems_action("Deploy EMS ambulance", deploy_ambulance),
 		ems_action("Load active patient", load_patient),
+		ems_action("Deploy physical stretcher", deploy_physical_stretcher),
+		ems_action("Load patient onto stretcher", load_patient_onto_stretcher),
+		ems_action("Load stretcher into ambulance", load_stretcher_into_ambulance),
+		ems_action("Remove physical stretcher", remove_stretcher),
 		ems_action("Crew follow player", function()
 			if not on_duty then return malice.notify("Go on duty first.") end
 			for _, member in ipairs(crew) do
