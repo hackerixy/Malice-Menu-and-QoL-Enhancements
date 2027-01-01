@@ -130,7 +130,7 @@ static struct {
 /* What a plugin put into the game goes when the plugin goes. */
 static struct {
 	int8_t slot; /* -1: free */
-	bool car;
+	int kind;
 	uint64_t id[2];
 } s_made[PLUGIN_THINGS];
 static struct {
@@ -139,7 +139,7 @@ static struct {
 } s_mark[PLUGIN_MARKS];
 static struct {
 	int slot; /* who waits for one, -1 nobody */
-	bool car;
+	int kind;
 	uint32_t ticket, done;
 	bool good;
 	uint64_t id[2];
@@ -892,14 +892,14 @@ static void maker_tick(void)
 	for (int i = 0; made > 0 && i < PLUGIN_THINGS; ++i) {
 		if (s_made[i].slot >= 0) continue;
 		s_made[i].slot = (int8_t)s_maker.slot;
-		s_made[i].car = s_maker.car;
+		s_made[i].kind = s_maker.kind;
 		s_made[i].id[0] = id[0];
 		s_made[i].id[1] = id[1];
 		break;
 	}
 	s_maker.slot = -1;
 }
-static int spawn(lua_State* L) /* host.spawn(car, model, x, y, z, heading): a ticket, or nil while another one is being made */
+static int spawn(lua_State* L) /* host.spawn(kind, model, x, y, z, heading): 0 person, 1 car, 2 object */
 {
 	uint64_t key;
 	size_t n;
@@ -907,18 +907,19 @@ static int spawn(lua_State* L) /* host.spawn(car, model, x, y, z, heading): a ti
 	if (lua_type(L, 2) == LUA_TSTRING) key = model_key(name, n);
 	else key = (uint64_t)luaL_checkinteger(L, 2);
 	const float at[3] = {(float)luaL_checknumber(L, 3), (float)luaL_checknumber(L, 4), (float)luaL_checknumber(L, 5)};
-	bool car = lua_toboolean(L, 1);
+	int kind = (int)luaL_checkinteger(L, 1);
+	if (kind < 0 || kind > 2) return luaL_argerror(L, 1, "kind must be 0 (person), 1 (car), or 2 (object)");
 	if (s_maker.slot >= 0) return 0;
 	int room = 0;
 	for (int i = 0; i < PLUGIN_THINGS; ++i) room += s_made[i].slot < 0;
 	for (int i = 0; !room && i < PLUGIN_THINGS; ++i)
 		if (gone(s_made[i].id)) s_made[i].slot = -1, ++room;
-	if (!room) return luaL_error(L, "too many people and cars (%d for all plugins), delete some first", PLUGIN_THINGS);
-	int answer = s_game.make(car, key, at, (float)luaL_optnumber(L, 6, 0));
+	if (!room) return luaL_error(L, "too many spawned entities (%d for all plugins), delete some first", PLUGIN_THINGS);
+	int answer = s_game.make(kind, key, at, (float)luaL_optnumber(L, 6, 0));
 	if (!answer) return 0;
-	if (answer < 0) return luaL_error(L, "the game has no %s called %s", car ? "car" : "person", name);
+	if (answer < 0) return luaL_error(L, "the game has no %s called %s", kind == 0 ? "person" : kind == 1 ? "car" : "object", name);
 	s_maker.slot = (int)(plugin_of(L) - s_plugin);
-	s_maker.car = car;
+	s_maker.kind = kind;
 	lua_pushinteger(L, ++s_maker.ticket);
 	return 1;
 }
@@ -1126,9 +1127,9 @@ static void take_back(int slot)
 	s_plugin[slot].ticket = 0;
 	for (int i = 0; i < PLUGIN_MARKS; ++i)
 		if (s_mark[i].slot == slot) mark_remove(i);
-	for (int cars = 0; cars < 2; ++cars)
+	for (int kind = 0; kind < 3; ++kind)
 		for (int i = 0; i < PLUGIN_THINGS; ++i) {
-			if (s_made[i].slot != slot || s_made[i].car != cars) continue;
+			if (s_made[i].slot != slot || s_made[i].kind != kind) continue;
 			s_made[i].slot = -1;
 			s_game.remove(s_made[i].id);
 		}
