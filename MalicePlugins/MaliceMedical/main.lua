@@ -82,6 +82,7 @@ local radio_history_index, dispatch_history_index, radio_alert_index = 1, 1, 1
 local duty_row, role_row, status_row, channel_row, radio_row
 local patient_row, exam_row, stats_row, care_row, ambulance_row, radio_log_row
 local radio_hud, radio_hint
+local order_medical_staff, request_patient_vitals
 
 local earned_certs
 local function persist()
@@ -2158,6 +2159,9 @@ malice.every(0.08, function()
 	elseif ems_ui_open then
 		pad.take("up", "down", "left", "right", "cross", "circle", "l3")
 		ems_draw()
+	elseif patient_interaction_open then
+		pad.take("up", "down", "cross", "circle", "left")
+		patient_interaction_draw()
 	elseif radio_prompt_open then
 		pad.take("up", "down", "cross", "circle", "right")
 		radio_prompt_draw()
@@ -2298,7 +2302,7 @@ local function patient_interaction_close()
 	pad.take()
 end
 
-local function order_medical_staff(index, target, role, task)
+order_medical_staff = function(index, target, role, task)
 	if not on_duty then return malice.notify("Go on duty first.") end
 	if not valid_person(target) then return malice.notify("No valid patient selected.") end
 	local member = crew[index]
@@ -2418,13 +2422,14 @@ local function update_patient_monitor()
 	patient_monitor_header:show(true)
 end
 
-local function request_patient_vitals()
+request_patient_vitals = function()
 	local target = incident and incident.ped or patient_interaction_target or last_examined_patient
 	if not valid_person(target) then return malice.notify("No active patient to monitor.") end
 	local hp, max_hp, bp, oxygen, condition, ratio = patient_vitals_estimate(target)
 	if not hp then return malice.notify("Patient gameplay health is unavailable.") end
 	malice.notify("PATIENT MONITOR | %s | HP %d/%d (%.0f%%) | SIM BP %d/%d | SIM SpO2 %d%%. These are gameplay estimates, not real vitals.",
 		condition, hp, max_hp, ratio * 100, bp, math.max(40, bp - 30), oxygen)
+
 end
 
 malice.every(0.35, function()
@@ -2455,7 +2460,7 @@ malice.on("button", function(name)
 	if patient_interaction_open then
 		if name == "up" or name == "down" or name == "cross" or name == "circle" or name == "left" then
 			patient_interaction_button(name)
-			pad.take("up", "down", "cross", "circle", "left")
+			if patient_interaction_open then pad.take("up", "down", "cross", "circle", "left") else pad.take() end
 		end
 		return
 	end
@@ -2557,6 +2562,13 @@ malice.every(0.05, function()
 		radio_hud:set("")
 		radio_hint:set("")
 		call_screen_refresh()
+		return
+	end
+	if patient_interaction_open then
+		pad.take("up", "down", "cross", "circle", "left")
+		transmitting = false
+		radio_hud:set("")
+		radio_hint:set("")
 		return
 	end
 	if radio_prompt_open then
