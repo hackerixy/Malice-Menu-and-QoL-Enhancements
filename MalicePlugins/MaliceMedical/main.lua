@@ -2309,6 +2309,34 @@ patient_ui.helpers.patient_ui.helpers.order_medical_staff = function(index, targ
 	if not alive(member) then
 		return malice.notify("%s is not available. Deploy or restore the EMS crew first.", role)
 	end
+	-- During transport the doctor and nurse stay in the ambulance; never order them
+	-- to exit a moving vehicle just to check or treat the patient.
+	if incident and incident.ped == target and incident.stage == "Transporting" then
+		local hp, max_hp, bp, oxygen, condition, ratio = patient_ui.vitals_estimate(target)
+		if not hp then return malice.notify("%s: patient monitor unavailable.", role) end
+		if task == "assess" then
+			return malice.notify("NURSE REPORT | %s | HP %d/%d | SIM BP %d/%d | SIM SpO2 %d%%. Gameplay estimates only.",
+				condition, hp, max_hp, bp, math.max(40, bp - 30), oxygen)
+		end
+		if task == "treat" then
+			if hp <= 0 then return malice.notify("DOCTOR REPORT | CPR / resuscitation required. Continue emergency response.") end
+			if career.trauma_kits <= 0 then return malice.notify("Doctor: no trauma kits remain.") end
+			local restored = math.min(max_hp, hp + math.max(10, math.floor(max_hp * 0.12)))
+			game.SET_ENTITY_HEALTH(target, restored, malice.me(), false, false)
+			local actual = health_of(target)
+			if actual and actual > hp then
+				career.trauma_kits = math.max(0, career.trauma_kits - 1)
+				local record = patient_records[target] or {}
+				record.last_treatment = malice.now()
+				record.condition = "DOCTOR TREATMENT"
+				record.injury = "In-transport doctor treatment recorded; continue monitoring"
+				patient_records[target] = record
+				persist()
+				return malice.notify("DOCTOR REPORT | Treatment given in ambulance. HP %d/%d. Continue transport.", actual, max_hp)
+			end
+			return malice.notify("Doctor treatment could not improve gameplay health.")
+		end
+	end
 	malice.run(function()
 		if game.IS_PED_IN_ANY_VEHICLE(member, false, false, false) then
 			game.TASK_LEAVE_ANY_VEHICLE(member, 0, 0)
@@ -2364,7 +2392,7 @@ patient_ui.open_interaction = function(target)
 	patient_ui.target = target
 	patient_ui.actions = {
 		{label = "ASSESS PATIENT", run = function() examine_patient(target) end},
-		{label = critical and "EMERGENCY STABILIZATION" or "ROUTINE INJECTION + CLEAR", run = function()
+		{label = critical and "EMERGENCY STABILIZATION" or "ROUTINE INJECTION / RELEASE", run = function()
 			if critical then begin_patient_care("Field treatment", target)
 			else begin_patient_care("Simulated injection", target) end
 		end},
