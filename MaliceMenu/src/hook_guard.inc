@@ -325,7 +325,8 @@ static int s_making = -1; /* the guard on its way in */
 /* A person or car a plugin asked for (hook_things.inc); people are made one at a time, like the guards. */
 static struct {
 	int phase; /* 1 waits for its turn, 2 its model is on the way, 3 being made */
-	bool car, drop;
+	int kind;
+	bool drop;
 	uint64_t model;
 	float at[3], heading;
 	uint32_t since;
@@ -366,7 +367,7 @@ static void guard_tick(void)
 		hook_sound(0x45021b6f);
 	}
 
-	if (s_making >= 0 && !(s_thing.phase == 3 && !s_thing.car)) {
+	if (s_making >= 0 && !(s_thing.phase == 3 && s_thing.kind == 0)) {
 		static uint64_t model;
 		static int gun;
 		if (!model) {
