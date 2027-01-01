@@ -528,8 +528,38 @@ local function release_hospital_bed(patient)
 	for index, occupant in ipairs(hospital_beds) do
 		if occupant == patient then hospital_beds[index] = false end
 	end
-	hospital_patient_bed = nil
+	if hospital_patient == patient then hospital_patient_bed = nil end
 	update_hospital_beds_row()
+end
+
+local function reconcile_hospital_beds()
+	local changed = false
+	for index, occupant in ipairs(hospital_beds) do
+		if occupant and not alive(occupant) then
+			hospital_beds[index] = false
+			if hospital_patient == occupant then
+				hospital_patient = nil
+				hospital_patient_bed = nil
+				if hospital_patient_row then hospital_patient_row:set("Admitted patient unavailable") end
+			end
+			changed = true
+		end
+	end
+	if hospital_patient then
+		local assigned = hospital_patient_bed and hospital_beds[hospital_patient_bed] == hospital_patient
+		if not assigned then
+			hospital_patient_bed = nil
+			for index, occupant in ipairs(hospital_beds) do
+				if occupant == hospital_patient then hospital_patient_bed = index break end
+			end
+			if not hospital_patient_bed then
+				local free = allocate_hospital_bed(hospital_patient)
+				hospital_patient_bed = free
+				changed = true
+			end
+		end
+	end
+	if changed then update_hospital_beds_row() end
 end
 
 local function complete_hospital_handoff()
@@ -899,6 +929,7 @@ malice.every(1, function()
 			end
 		end
 	end
+	reconcile_hospital_beds()
 	if hospital_patient and not alive(hospital_patient) then
 		release_hospital_bed(hospital_patient)
 		hospital_patient = nil
