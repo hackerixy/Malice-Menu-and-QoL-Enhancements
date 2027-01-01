@@ -89,3 +89,7 @@ Radio shortcuts work without opening the panel while on duty and with the radio 
 In Career & patient records, enroll in Resuscitation (100 XP), Advanced trauma (300 XP), and Hospital care (700 XP). Enrollment is saved. CPR requires Resuscitation; both hospital pathways require Hospital care, and Trauma stabilization also requires Advanced trauma. Field care remains available from the start. These are gameplay unlocks, not real certifications. Existing XP counts toward eligibility; enroll manually to unlock.
 
 Physical stretcher transport, native treatment animations, live voice and console runtime verification remain outstanding; this update does not implement those features.
+
+### Secondary survey
+
+Field Medical Care includes a secondary survey after the primary survey. It compares current health against the last primary snapshot and records the latest ten comparisons in the active patient record (session only). The injury label is a gameplay estimate, not a clinical diagnosis.
