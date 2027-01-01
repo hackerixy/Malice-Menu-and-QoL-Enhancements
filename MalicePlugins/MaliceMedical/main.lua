@@ -776,9 +776,9 @@ malice.every(1, function()
 		set_status(1)
 		malice.notify("Dispatch: patient is no longer available. Incident closed.")
 	end
-	stats_row:set(("Shifts %d | Calls %d | Patients %d | Exams %d | Handoffs %d"):format(
-		career.shifts, career.calls, career.patients, career.examinations, career.handoffs))
-	stats_row:set(("Admissions %d | Discharges %d"):format(career.admissions, career.discharges))
+	stats_row:set(("Shifts %d | Calls %d | Patients %d | Exams %d | Handoffs %d | Admissions %d | Discharges %d"):format(
+		career.shifts, career.calls, career.patients, career.examinations, career.handoffs,
+		career.admissions, career.discharges))
 	supplies_row:set(("Trauma kits: %d | CPR kits: %d"):format(career.trauma_kits, career.cpr_kits))
 end)
 
