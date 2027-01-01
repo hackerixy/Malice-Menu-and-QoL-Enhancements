@@ -55,7 +55,8 @@ local ambulance, ambulance_mark
 local hospital_mark, hospital_destination
 local remove_ambulance
 local set_status
-local hospital_sites_row, hospital_patient_row, hospital_beds_row
+local hospital_sites_row, hospital_patient_row, hospital_beds_row, hospital_history_row
+local hospital_bed_rows = {}
 local patient_records = {}
 local care_busy = false
 local last_exam = "No patient examined"
@@ -510,12 +511,46 @@ local function set_hospital_destination()
 	malice.notify("Hospital route set from your GPS waypoint. Drive there with the patient.")
 end
 
+local function update_hospital_history_row(patient)
+	if not hospital_history_row then return end
+	local record = patient and patient_records[patient]
+	local events = record and record.hospital_events
+	local latest = events and events[#events]
+	if latest then
+		hospital_history_row:set(("Latest: %s | %s"):format(latest.event, latest.detail or ""))
+	else
+		hospital_history_row:set("No hospital events recorded for selected patient")
+	end
+end
+
+local function record_hospital_event(patient, event, detail)
+	if not patient then return end
+	local record = patient_records[patient] or {}
+	record.hospital_events = record.hospital_events or {}
+	local events = record.hospital_events
+	events[#events + 1] = {at = malice.now(), event = event, detail = detail or ""}
+	while #events > 10 do table.remove(events, 1) end
+	patient_records[patient] = record
+	if hospital_patient == patient then update_hospital_history_row(patient) end
+end
+
 local function update_hospital_beds_row()
-	if hospital_beds_row then
-		local occupied = 0
-		for _, patient in ipairs(hospital_beds) do
-			if patient then occupied = occupied + 1 end
+	local occupied = 0
+	for index, patient in ipairs(hospital_beds) do
+		if patient and alive(patient) then
+			occupied = occupied + 1
+			local hp, max_hp = health_of(patient)
+			local record = patient_records[patient] or {}
+			local tier = record.ed_condition or record.condition or "UNASSESSED"
+			local stage = record.hospital_stage or "ADMITTED"
+			if hospital_bed_rows[index] then
+				hospital_bed_rows[index]:set(("OCCUPIED | %s | %s | %s"):format(stage, tier, hp and ("%d/%d HP"):format(hp, max_hp) or "Vitals unavailable"))
+			end
+		else
+			if hospital_bed_rows[index] then hospital_bed_rows[index]:set("EMPTY") end
 		end
+	end
+	if hospital_beds_row then
 		hospital_beds_row:set(("ED beds: %d/3 occupied | Active patient bed: %s"):format(
 			occupied, hospital_patient_bed and tostring(hospital_patient_bed) or "none"))
 	end
@@ -543,6 +578,7 @@ local function select_hospital_patient(index)
 	hospital_patient = patient
 	hospital_patient_bed = index
 	local record = patient_records[patient] or {}
+	update_hospital_history_row(patient)
 	local hp, max_hp = health_of(patient)
 	if hospital_patient_row then
 		hospital_patient_row:set(("Bed %d | %s | %s"):format(index, record.hospital_stage or "ADMITTED", hp and ("%d/%d HP"):format(hp, max_hp) or "Vitals unavailable"))
@@ -659,7 +695,9 @@ local function complete_hospital_handoff()
 		record.handed_off_at = malice.now()
 		record.hospital_stage = "ADMITTED"
 		record.hospital_treatment_complete = false
+		record.ed_condition = (select(1, health_of(patient)) or 0) <= 0 and "UNKNOWN" or "ADMITTED"
 		patient_records[patient] = record
+		record_hospital_event(patient, "ADMITTED", ("ED bed %d"):format(bed_index))
 		hospital_patient = patient
 		hospital_patient_bed = bed_index
 		update_hospital_beds_row()
@@ -726,7 +764,9 @@ local function begin_hospital_treatment()
 			record.injury = "Hospital treatment completed; discharge assessment required"
 			record.last_hospital_treatment = malice.now()
 			patient_records[patient] = record
+			record_hospital_event(patient, "TREATMENT COMPLETE", ("%d/%d HP"):format(actual, max_hp))
 			persist()
+			update_hospital_beds_row()
 			if hospital_patient_row then hospital_patient_row:set(("Treated | HP %d/%d | Ready for discharge"):format(actual, max_hp)) end
 			malice.notify("Hospital treatment complete. Patient health %d/%d. Discharge assessment is now available.", actual, max_hp)
 		else
@@ -787,6 +827,7 @@ local function begin_discharge_assessment()
 		record.discharge_assessment_health = hp
 		record.discharge_assessment_max = max_hp
 		patient_records[patient] = record
+		record_hospital_event(patient, "DISCHARGE ASSESSMENT PASSED", ("%d/%d HP"):format(hp, max_hp))
 		persist()
 		hospital_assessment_busy = false
 		if hospital_patient_row then hospital_patient_row:set(("Assessment cleared | HP %d/%d | Ready for discharge"):format(hp, max_hp)) end
@@ -810,6 +851,7 @@ local function discharge_hospital_patient()
 	record.hospital_stage = "DISCHARGED"
 	record.discharged_at = malice.now()
 	patient_records[patient] = record
+	record_hospital_event(patient, "DISCHARGED", "ED record closed")
 	career.discharges = career.discharges + 1
 	persist()
 	malice.send("malice-medical:discharge", ("EMS-%02d"):format(unit_number), patient, "discharged")
@@ -869,6 +911,10 @@ hospital_sites_row = menu.info("Hospital registry", "Registered hospital interio
 menu.button("Complete hospital patient handoff", complete_hospital_handoff)
 hospital_patient_row = menu.info("Hospital patient", hospital_patient and "Admitted" or "No admitted patient")
 hospital_beds_row = menu.info("Emergency department beds", "ED beds: 0/3 occupied | Active patient bed: none")
+hospital_bed_rows[1] = menu.info("ED Bed 1", "EMPTY")
+hospital_bed_rows[2] = menu.info("ED Bed 2", "EMPTY")
+hospital_bed_rows[3] = menu.info("ED Bed 3", "EMPTY")
+hospital_history_row = menu.info("Selected patient history", "No hospital events recorded")
 menu.button("Select ED bed 1", function() select_hospital_patient(1) end)
 menu.button("Select ED bed 2", function() select_hospital_patient(2) end)
 menu.button("Select ED bed 3", function() select_hospital_patient(3) end)
