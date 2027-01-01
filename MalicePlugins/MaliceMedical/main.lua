@@ -76,13 +76,14 @@ local duty_row, role_row, status_row, channel_row, radio_row
 local patient_row, exam_row, stats_row, care_row, ambulance_row, radio_log_row
 local radio_hud, radio_hint
 
+local earned_certs
 local function persist()
 	malice.save({
 		shifts = career.shifts, calls = career.calls,
 		examinations = career.examinations, patients = career.patients,
 		handoffs = career.handoffs,
 		admissions = career.admissions, discharges = career.discharges,
-		xp = career.xp, radio_history = radio_history, dispatch_history = dispatch_history, radio_alerts = radio_alerts,
+		xp = career.xp, certifications = earned_certs, radio_history = radio_history, dispatch_history = dispatch_history, radio_alerts = radio_alerts,
  		trauma_kits = career.trauma_kits, cpr_kits = career.cpr_kits,
 		hospital_interiors = hospital_interiors,
 		role = role_index, channel = channel_index, unit = unit_number,
@@ -99,6 +100,25 @@ local function career_rank()
 	local rank = career_ranks[1]
 	for _, candidate in ipairs(career_ranks) do if career.xp >= candidate.xp then rank = candidate end end
 	return rank
+end
+local certifications = {
+  {name = "Field care", xp = 0},
+  {name = "Resuscitation", xp = 100},
+  {name = "Advanced trauma", xp = 300},
+  {name = "Hospital care", xp = 700},
+}
+earned_certs = type(saved.certifications) == "table" and saved.certifications or {}
+local function certified(index)
+  return index == 1 or earned_certs[tostring(index)] == true
+end
+local function enroll_cert(index)
+  local cert = certifications[index]
+  if not cert then return end
+  if certified(index) then return malice.notify("Already certified: %s", cert.name) end
+  if career.xp < cert.xp then return malice.notify("%s requires %d career XP.", cert.name, cert.xp) end
+  earned_certs[tostring(index)] = true
+  persist()
+  malice.notify("EMS certification unlocked: %s", cert.name)
 end
 local function supply_capacity()
 	local rank = career_rank()
@@ -529,6 +549,7 @@ end
 local function begin_patient_care(kind)
 	if not on_duty then return malice.notify("Go on duty first.") end
 	if care_busy then return malice.notify("A patient-care procedure is already in progress.") end
+	if kind == "CPR" and not certified(2) then return malice.notify("Resuscitation certification required. Earn 100 XP and enroll in Career.") end
 	if kind == "CPR" and career.cpr_kits <= 0 then return malice.notify("No CPR kits left. Restock at a hospital handoff.") end
 	if kind ~= "CPR" and career.trauma_kits <= 0 then return malice.notify("No trauma kits left. Restock at a hospital handoff.") end
 	local target = nearest_care_target()
@@ -942,6 +963,8 @@ local function begin_hospital_treatment()
 	if hospital_treatment_busy then return malice.notify("Hospital treatment is already in progress.") end
 	local patient = hospital_patient
 	if not alive(patient) then return malice.notify("There is no living admitted patient.") end
+	if not certified(4) then return malice.notify("Hospital care certification required. Enroll in Career at 700 XP.") end
+	if hospital_treatment_index == 1 and not certified(3) then return malice.notify("Advanced trauma certification required. Enroll in Career at 300 XP.") end
 	local pathway = hospital_treatment_options[hospital_treatment_index]
 	local kit_cost = hospital_treatment_index == 1 and 2 or 1
 	local heal_fraction = hospital_treatment_index == 1 and 0.60 or 0.35
@@ -1344,6 +1367,9 @@ local function ems_build_pages()
 		ems_action("Unregister current interior", unregister_current_hospital_interior),
 	}
 	records.entries = {
+    ems_action("Enroll: resuscitation", function() enroll_cert(2) end, function() return certified(2) and "CERTIFIED" or "100 XP" end),
+    ems_action("Enroll: advanced trauma", function() enroll_cert(3) end, function() return certified(3) and "CERTIFIED" or "300 XP" end),
+    ems_action("Enroll: hospital care", function() enroll_cert(4) end, function() return certified(4) and "CERTIFIED" or "700 XP" end),
 		ems_action("Show shift statistics", function()
 			malice.notify("Shifts %d | Calls %d | Patients %d | Exams %d", career.shifts, career.calls, career.patients, career.examinations)
 		end),
