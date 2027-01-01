@@ -15,7 +15,7 @@ A standalone EMS job plugin for Malice Menu, written for the Malice Lua 5.4 plug
 - GPS waypoint routing with a 30-metre arrival check.
 - Hospital interior allowlist: register a hospital interior while physically inside it; patient handoff is rejected unless the player is currently inside a registered interior.
 - Verified ambulance-to-hospital transfer: handoff requests the patient exit, waits up to eight seconds, and only records admission after confirming the patient is out of the vehicle and nearby.
-- Three logical emergency-department bed slots with reservation before transfer, occupancy display, release on failed transfer, patient death, discharge or plugin unload; admission is refused when all slots are occupied.
+- Three logical emergency-department bed slots with reservation before transfer, occupancy display, release on failed transfer, patient death, discharge or plugin unload; ending duty cancels a pending transfer; admission is refused when all slots are occupied.
 - Current treatment workflow still handles one admitted patient at a time; bed slots provide capacity tracking, not physical bed props or multi-patient treatment. Timed hospital health-restoration treatment and a discharge gate require completed treatment and a registered hospital interior.
 - Saved handoff, admission and discharge counters; local discharge event for other plugins.
 - Saved hospital interior IDs, with register/unregister controls and a live registry count.
