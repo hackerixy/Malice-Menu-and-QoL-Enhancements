@@ -83,3 +83,9 @@ This plugin is built against the SDK included in this repository. It has not yet
 The primary EMS interface is a plugin-owned custom panel styled after Malice PD's in-game settings UI. Open or close it with **L3 + Circle**. Use D-pad Up/Down to move, Cross to select, and Circle or D-pad Left to go back. The panel groups duty/unit controls, dispatch, radio, field medical care, ambulance operations, the emergency department, and career/patient records. The original Malice plugin page remains available as a fallback.
 
 Radio shortcuts work without opening the panel while on duty and with the radio monitor enabled: hold **L1** and press **Square** (request backup), **Triangle** (patient critical), **Cross** (transporting), or **Circle** (unit available). Holding L1 alone remains the local PTT indicator/cue; this is not microphone capture or online voice. Dispatch offers still use D-pad Right to accept and D-pad Left to decline.
+
+### Certification enrollment
+
+In Career & patient records, enroll in Resuscitation (100 XP), Advanced trauma (300 XP), and Hospital care (700 XP). Enrollment is saved. CPR requires Resuscitation; both hospital pathways require Hospital care, and Trauma stabilization also requires Advanced trauma. Field care remains available from the start. These are gameplay unlocks, not real certifications. Existing XP counts toward eligibility; enroll manually to unlock.
+
+Physical stretcher transport, native treatment animations, live voice and console runtime verification remain outstanding; this update does not implement those features.
