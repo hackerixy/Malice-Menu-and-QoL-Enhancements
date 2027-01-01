@@ -2140,15 +2140,15 @@ malice.on("button", function(name)
 		pad.take("circle", "l3", "triangle")
 		return
 	end
-	if name == "l3" or name == "circle" then
-		if pad.down("l3") and pad.down("circle") then
-			local now = malice.now()
-			if now - ems_combo_at < 0.45 then return end
-			ems_combo_at = now
-			ems_show(not ems_ui_open)
-			if ems_ui_open then pad.take("up", "down", "left", "right", "cross", "circle", "l3", "l1") else pad.take() end
-			return
-		end
+	-- Cross (X) opens/closes the EMS management menu.
+	-- Preserve L1 + Cross as the quick radio transmission.
+	if name == "cross" and not pad.down("l1") then
+		local now = malice.now()
+		if now - ems_combo_at < 0.45 then return end
+		ems_combo_at = now
+		ems_show(not ems_ui_open)
+		if ems_ui_open then pad.take("up", "down", "left", "right", "cross", "circle", "l3", "l1") else pad.take() end
+		return
 	end
 	if ems_ui_open then
 		ems_button(name)
@@ -2360,4 +2360,4 @@ malice.on("unload", function()
 	radio_hint:remove()
 end)
 
-malice.notify("Malice Medical loaded. L3 + Circle: EMS menu | L3 + Triangle: live call details | D-pad Right: radio | L1 + face: quick calls.")
+malice.notify("Malice Medical loaded. X: EMS menu | L3 + Triangle: live call details | D-pad Right: radio | L1 + face: quick calls.")
