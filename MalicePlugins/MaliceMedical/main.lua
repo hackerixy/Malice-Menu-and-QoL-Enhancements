@@ -700,6 +700,7 @@ local function complete_hospital_handoff()
 		record_hospital_event(patient, "ADMITTED", ("ED bed %d"):format(bed_index))
 		hospital_patient = patient
 		hospital_patient_bed = bed_index
+		update_hospital_history_row(patient)
 		update_hospital_beds_row()
 		if hospital_patient_row then hospital_patient_row:set(("Bed %d | ADMITTED | Awaiting treatment"):format(bed_index)) end
 		career.handoffs = career.handoffs + 1
@@ -930,7 +931,10 @@ menu.button("Reassess selected ED patient", function()
 	local condition = ratio <= 0.25 and "CRITICAL" or ratio <= 0.50 and "URGENT" or ratio <= 0.75 and "ROUTINE" or "STABLE"
 	record.last_ed_reassessment = malice.now()
 	record.health, record.max_health, record.ed_condition = hp, max_hp, condition
+	record.last_monitor_rank = ratio <= 0.25 and 4 or ratio <= 0.50 and 3 or ratio <= 0.75 and 2 or 1
 	patient_records[patient] = record
+	record_hospital_event(patient, "ED REASSESSMENT", ("%s | %d/%d HP"):format(condition, hp, max_hp))
+	update_hospital_beds_row()
 	if hospital_patient_row then hospital_patient_row:set(("Bed %d | %s | %d/%d HP"):format(hospital_patient_bed or 0, condition, hp, max_hp)) end
 	malice.notify("ED reassessment: %s | %d/%d health.", condition, hp, max_hp)
 end)
@@ -1037,6 +1041,26 @@ malice.every(1, function()
 		end
 	end
 	reconcile_hospital_beds()
+	for _, admitted_patient in ipairs(hospital_beds) do
+		if admitted_patient and alive(admitted_patient) then
+			local hp, max_hp = health_of(admitted_patient)
+			if hp and max_hp > 0 then
+				local ratio = hp / max_hp
+				local tier = ratio <= 0.25 and "CRITICAL" or ratio <= 0.50 and "URGENT" or ratio <= 0.75 and "ROUTINE" or "STABLE"
+				local rank = ratio <= 0.25 and 4 or ratio <= 0.50 and 3 or ratio <= 0.75 and 2 or 1
+				local record = patient_records[admitted_patient] or {}
+				if record.last_monitor_rank and rank > record.last_monitor_rank then
+					malice.notify("ED ALERT: admitted patient deteriorating | %s | %d/%d HP.", tier, hp, max_hp)
+					record_hospital_event(admitted_patient, "CONDITION WORSENED", ("%s | %d/%d HP"):format(tier, hp, max_hp))
+				end
+				record.last_monitor_rank = rank
+				record.ed_condition = tier
+				record.last_monitored_health = hp
+				patient_records[admitted_patient] = record
+			end
+		end
+	end
+	update_hospital_beds_row()
 	if hospital_patient and not alive(hospital_patient) then
 		local deceased_patient = hospital_patient
 		release_hospital_bed(deceased_patient)
