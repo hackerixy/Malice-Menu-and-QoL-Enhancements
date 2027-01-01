@@ -32,6 +32,7 @@ local radio_enabled = true
 local transmitting = false
 local incident, offer
 local ambulance, ambulance_mark
+local remove_ambulance
 local patient_records = {}
 local care_busy = false
 local last_exam = "No patient examined"
@@ -84,7 +85,7 @@ local function injured_people(range)
 	return found
 end
 
-local function remove_ambulance()
+remove_ambulance = function()
 	if ambulance_mark then ambulance_mark:remove() ambulance_mark = nil end
 	if ambulance and malice.exists(ambulance) then malice.delete(ambulance) end
 	ambulance = nil
