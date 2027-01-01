@@ -283,13 +283,14 @@ function malice.grapple(who, whom, move, how)
 end
 
 -- people and cars: made one after another, so this waits.  They go when the plugin is switched off.
-local function spawn(car, name, at, heading)
+local function spawn(kind, name, at, heading)
 	if not in_task() then error("people and cars can only be made inside malice.run", 3) end
 	at = vec(at)
-	local ticket = host.spawn(car, name, at.x, at.y, car and at.z - 0.9 or at.z, heading or 0)
+	local z = at.z - (kind == 1 and 0.9 or 0)
+	local ticket = host.spawn(kind, name, at.x, at.y, z, heading or 0)
 	while not ticket do
 		malice.wait(0)
-		ticket = host.spawn(car, name, at.x, at.y, car and at.z - 0.9 or at.z, heading or 0)
+		ticket = host.spawn(kind, name, at.x, at.y, z, heading or 0)
 	end
 	local thing
 	repeat
@@ -297,11 +298,12 @@ local function spawn(car, name, at, heading)
 		thing = host.spawned(ticket)
 	until thing ~= nil
 	if not thing then return nil end
-	if not car and heading then game.SET_ENTITY_HEADING(thing, math.rad(heading)) end
+	if kind == 0 and heading then game.SET_ENTITY_HEADING(thing, math.rad(heading)) end
 	return thing
 end
-function malice.spawn_person(name, at, heading) return spawn(false, name, at or malice.ahead(3), heading) end
-function malice.spawn_car(name, at, heading) return spawn(true, name, at or malice.ahead(6), heading) end
+function malice.spawn_person(name, at, heading) return spawn(0, name, at or malice.ahead(3), heading) end
+function malice.spawn_car(name, at, heading) return spawn(1, name, at or malice.ahead(6), heading) end
+function malice.spawn_object(name, at, heading) return spawn(2, name, at or malice.ahead(3), heading) end
 function malice.delete(thing) return thing ~= nil and host.let_go(thing, true) end
 function malice.keep(thing) host.let_go(thing, false) return thing end -- stays when the plugin goes
 
