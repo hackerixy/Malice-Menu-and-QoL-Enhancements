@@ -594,6 +594,9 @@ malice.every(1, function()
 		offer = nil
 		malice.notify("Dispatch: offer expired.")
 	end
+	for ped in pairs(patient_records) do
+		if not malice.exists(ped) then patient_records[ped] = nil end
+	end
 	if incident and alive(incident.ped) then
 		local record = patient_records[incident.ped]
 		if record and record.bleeding and record.bleed_next_tick and malice.now() >= record.bleed_next_tick then
