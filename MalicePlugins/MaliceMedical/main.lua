@@ -29,7 +29,7 @@ local career = {
 local role_index = math.max(1, math.min(#roles, math.tointeger(saved.role) or 1))
 local channel_index = math.max(1, math.min(#channels, math.tointeger(saved.channel) or 1))
 local status_index = 1
-local unit_number = math.max(1, math.tointeger(saved.unit) or 1)
+local unit_number = math.max(1, math.min(99, math.tointeger(saved.unit) or 1))
 local on_duty = false
 local radio_enabled = true
 local transmitting = false
@@ -40,7 +40,6 @@ local remove_ambulance
 local patient_records = {}
 local care_busy = false
 local last_exam = "No patient examined"
-local last_tx_beep = 0
 
 -- Forward-declare rows and HUD objects used by callbacks defined below.
 local duty_row, role_row, status_row, channel_row, radio_row
@@ -569,7 +568,6 @@ malice.every(0.05, function()
 	local held = pad.down("l1")
 	if held and not transmitting then
 		transmitting = true
-		last_tx_beep = malice.now()
 		malice.sound("good")
 	elseif not held and transmitting then
 		transmitting = false
