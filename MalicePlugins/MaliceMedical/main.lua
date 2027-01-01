@@ -289,6 +289,19 @@ local function examine_patient()
 	end
 end
 
+local function examine_self()
+	local player = me()
+	local hp, max_hp = health_of(player)
+	if not hp then return malice.notify("Your health data is unavailable.") end
+	local ratio = hp / max_hp
+	local condition = ratio <= 0.25 and "CRITICAL"
+		or ratio <= 0.50 and "SERIOUS"
+		or ratio <= 0.75 and "MODERATE" or "STABLE"
+	last_exam = ("SELF | %s | Health %d/%d"):format(condition, hp, max_hp)
+	exam_row:set(last_exam)
+	malice.notify("Self-check: %s. Health %d of %d.", condition, hp, max_hp)
+end
+
 -- ---- patient care: timed field treatment and CPR ----
 local function nearest_care_target()
 	if incident and valid_person(incident.ped) and distance(incident.ped) <= 8 then
@@ -487,6 +500,7 @@ menu.button("Complete hospital patient handoff", complete_hospital_handoff)
 ambulance_row = menu.info("EMS vehicle", "No EMS vehicle deployed")
 menu.button("Return / remove EMS ambulance", remove_ambulance)
 menu.button("Examine nearest patient", examine_patient)
+menu.button("Examine own health", examine_self)
 menu.button("Apply field treatment / control bleeding", function() begin_patient_care("Field treatment") end)
 menu.button("Perform CPR / resuscitation", function() begin_patient_care("CPR") end)
 care_row = menu.info("Patient care", "Idle")
