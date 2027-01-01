@@ -418,6 +418,23 @@ local function deploy_physical_stretcher()
 	end)
 end
 
+local function check_stretcher_carry_support()
+	if not stretcher or not malice.exists(stretcher) then
+		return malice.notify("Deploy the physical stretcher before checking carry support.")
+	end
+	local ok, carriable = pcall(game.GET_IS_CARRIABLE_ENTITY, stretcher)
+	if not ok then
+		malice.log("EMS stretcher carry diagnostic failed: %s", tostring(carriable))
+		return malice.notify("Carry diagnostic unavailable. Check the Malice native bridge log.")
+	end
+	if carriable then
+		malice.notify("GAME CHECK: gurney is flagged as carriable. Safe carry-config hash and slot are still unverified; movement remains disabled.")
+	else
+		malice.notify("GAME CHECK: gurney is not flagged as carriable. No carry task was started.")
+	end
+	malice.log("EMS stretcher carry diagnostic: entity=%s carriable=%s", tostring(stretcher), tostring(carriable))
+end
+
 local function load_patient_onto_stretcher()
 	if not on_duty then return malice.notify("Go on duty first.") end
 	if not stretcher or not malice.exists(stretcher) then return malice.notify("Deploy a physical stretcher first.") end
@@ -1679,6 +1696,7 @@ menu.button("Deploy physical stretcher", deploy_physical_stretcher)
 menu.button("Load patient onto stretcher", load_patient_onto_stretcher)
 menu.button("Load stretcher into ambulance", load_stretcher_into_ambulance)
 menu.button("Stage crew at stretcher", stage_crew_at_stretcher)
+menu.button("Check stretcher carry support", check_stretcher_carry_support)
 menu.button("Remove physical stretcher", function() remove_stretcher() end)
 menu.button("Set hospital route from GPS waypoint", set_hospital_destination)
 menu.button("Register current hospital interior", register_current_hospital_interior)
@@ -2035,6 +2053,7 @@ local function ems_build_pages()
 		ems_action("Load patient onto stretcher", load_patient_onto_stretcher),
 		ems_action("Load stretcher into ambulance", load_stretcher_into_ambulance),
 		ems_action("Stage crew at stretcher", stage_crew_at_stretcher),
+		ems_action("Check stretcher carry support", check_stretcher_carry_support),
 		ems_action("Remove physical stretcher", remove_stretcher),
 		ems_action("Crew follow player", function()
 			if not on_duty then return malice.notify("Go on duty first.") end
