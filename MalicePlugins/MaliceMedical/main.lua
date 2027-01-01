@@ -1014,6 +1014,251 @@ local radio_hint = malice.text("", 0.02, 0.12, {
 	size = 23, color = 0xffffff, outline = true
 })
 
+
+-- ---- Malice-PD-style EMS settings UI ----
+-- The original plugin page remains available as a fallback. This custom panel is the
+-- primary EMS interface and uses only the documented Malice drawing/controller APIs.
+local ems_ui_open = false
+local ems_combo_at = -1
+local ems_page
+local ems_panel = malice.panel(0.655, 0.185, 0.325, 0.44, {
+	hidden = true, color = 0x0b0f16, alpha = 0.92, round = 24
+})
+local ems_header = malice.panel(0.655, 0.185, 0.325, 0.064, {
+	hidden = true, color = 0x176b86, alpha = 1, round = 24
+})
+local ems_highlight = malice.panel(0.663, 0.265, 0.309, 0.039, {
+	hidden = true, color = 0xe8f4f7, alpha = 0.96, round = 10
+})
+local ems_title = malice.text("", 0.671, 0.217, {
+	size = 37, color = 0xffffff, font = "heavy", outline = true
+})
+local ems_footer = malice.text("D-PAD  NAVIGATE     ✕ SELECT     ○ BACK", 0.671, 0.615, {
+	size = 20, color = 0xcbd4dc, outline = true
+})
+local ems_rows = {}
+for i = 1, 8 do
+	ems_rows[i] = {
+		name = malice.text("", 0.674, 0.275 + (i - 1) * 0.043, {size = 26, color = 0xffffff, outline = true}),
+		value = malice.text("", 0.963, 0.275 + (i - 1) * 0.043, {size = 24, color = 0xcbd4dc, align = "right", outline = true}),
+	}
+end
+
+local function ems_page(title, entries)
+	return {title = title, entries = entries, selected = 1}
+end
+local function ems_action(label, fn, value)
+	return {label = label, run = fn, value = value}
+end
+local function ems_submenu(label, child, value)
+	return {label = label, child = child, value = value}
+end
+
+local ems_pages = {}
+local function ems_build_pages()
+	local duty = ems_page("DUTY & UNIT", {})
+	local dispatch = ems_page("DISPATCH", {})
+	local radio = ems_page("RADIO", {})
+	local field = ems_page("FIELD MEDICAL", {})
+	local ambulance_ops = ems_page("AMBULANCE", {})
+	local ed = ems_page("EMERGENCY DEPARTMENT", {})
+	local records = ems_page("CAREER & RECORDS", {})
+	ems_pages.root = ems_page("MALICE MEDICAL | EMS", {
+		ems_submenu("Duty & unit", duty, function() return on_duty and "ON DUTY" or "OFF DUTY" end),
+		ems_submenu("Dispatch", dispatch, function() return offer and "CALL OFFER" or incident and "ACTIVE CALL" or "READY" end),
+		ems_submenu("Radio communications", radio, function() return channels[channel_index] end),
+		ems_submenu("Field medical care", field, function() return ("TRAUMA %d | CPR %d"):format(career.trauma_kits, career.cpr_kits) end),
+		ems_submenu("Ambulance operations", ambulance_ops, function() return ambulance and malice.exists(ambulance) and "DEPLOYED" or "NOT DEPLOYED" end),
+		ems_submenu("Emergency department", ed, function() return ("%d/3 BEDS"):format((hospital_beds[1] and 1 or 0)+(hospital_beds[2] and 1 or 0)+(hospital_beds[3] and 1 or 0)) end),
+		ems_submenu("Career & patient records", records),
+	})
+	duty.entries = {
+		ems_action("Go on duty / off duty", function() if on_duty then close_shift() else start_shift() end end,
+			function() return on_duty and "ON" or "OFF" end),
+		ems_action("Change medical role", function() role_index = role_index % #roles + 1; persist(); malice.notify("Role: %s", roles[role_index]) end,
+			function() return roles[role_index] end),
+		ems_action("Increase unit number", function() unit_number = unit_number % 99 + 1; persist(); malice.notify("Unit: EMS-%02d", unit_number) end,
+			function() return ("EMS-%02d"):format(unit_number) end),
+		ems_action("Cycle unit status", function() set_status(status_index % #statuses + 1) end,
+			function() return statuses[status_index] end),
+		ems_action("Close shift", close_shift),
+	}
+	dispatch.entries = {
+		ems_action("Request emergency dispatch", request_call),
+		ems_action("Accept offered call", accept_call, function() return offer and offer.priority or "NO OFFER" end),
+		ems_action("Decline offered call", function() if offer then offer=nil; malice.notify("Dispatch: call declined.") else malice.notify("No dispatch offer.") end end),
+		ems_action("Examine active / nearest patient", examine_patient),
+		ems_action("Close active incident", close_call),
+	}
+	radio.entries = {
+		ems_action("Cycle radio channel", function() set_channel(channel_index % #channels + 1) end,
+			function() return channels[channel_index] end),
+		ems_action("Toggle radio monitor", function() radio_enabled = not radio_enabled; if not radio_enabled then transmitting=false end; malice.notify("Radio monitor: %s", radio_enabled and "ON" or "OFF") end,
+			function() return radio_enabled and "ON" or "OFF" end),
+		ems_action("Request backup", function() broadcast_radio("Requesting backup at my location.") end),
+		ems_action("Patient critical", function() broadcast_radio("Patient critical. Requesting advanced support.") end),
+		ems_action("Transporting patient", function() broadcast_radio("Patient loaded. Transporting to hospital waypoint.") end),
+		ems_action("Unit available", function() broadcast_radio("Unit available for new assignment.") end),
+	}
+	field.entries = {
+		ems_action("Examine nearest patient", examine_patient),
+		ems_action("Examine own health", examine_self),
+		ems_action("Field treatment / control bleeding", function() begin_patient_care("Field treatment") end),
+		ems_action("CPR / resuscitation", function() begin_patient_care("CPR") end),
+		ems_action("Supplies", function() malice.notify("Trauma kits: %d | CPR kits: %d", career.trauma_kits, career.cpr_kits) end,
+			function() return ("%d trauma | %d CPR"):format(career.trauma_kits, career.cpr_kits) end),
+	}
+	ambulance_ops.entries = {
+		ems_action("Deploy EMS ambulance", deploy_ambulance),
+		ems_action("Load active patient", load_patient),
+		ems_action("Set hospital route from GPS waypoint", set_hospital_destination),
+		ems_action("Complete hospital handoff", complete_hospital_handoff),
+		ems_action("Remove EMS ambulance", remove_ambulance),
+	}
+	ed.entries = {
+		ems_action("Select ED bed 1", function() select_hospital_patient(1) end),
+		ems_action("Select ED bed 2", function() select_hospital_patient(2) end),
+		ems_action("Select ED bed 3", function() select_hospital_patient(3) end),
+		ems_action("Reassess selected ED patient", function()
+			if not on_duty then return malice.notify("Go on duty first.") end
+			if hospital_transfer_busy or hospital_treatment_busy or hospital_assessment_busy then return malice.notify("Wait for the current ED procedure to finish.") end
+			local patient = hospital_patient
+			if not alive(patient) then return malice.notify("Select a living admitted patient first.") end
+			local hp, max_hp = health_of(patient)
+			if not hp then return malice.notify("Patient vitals are unavailable.") end
+			local record = patient_records[patient] or {}
+			local ratio = hp / max_hp
+			local condition = ratio <= 0.25 and "CRITICAL" or ratio <= 0.50 and "URGENT" or ratio <= 0.75 and "ROUTINE" or "STABLE"
+			record.last_ed_reassessment = malice.now()
+			record.health, record.max_health, record.ed_condition = hp, max_hp, condition
+			record.last_monitor_rank = ratio <= 0.25 and 4 or ratio <= 0.50 and 3 or ratio <= 0.75 and 2 or 1
+			patient_records[patient] = record
+			record_hospital_event(patient, "ED REASSESSMENT", ("%s | %d/%d HP"):format(condition, hp, max_hp))
+			update_hospital_beds_row()
+			malice.notify("ED reassessment: %s | %d/%d health.", condition, hp, max_hp)
+		end),
+		ems_action("Previous patient chart event", function() move_hospital_history(-1) end),
+		ems_action("Next patient chart event", function() move_hospital_history(1) end),
+		ems_action("Cycle treatment pathway", function()
+			hospital_treatment_index = hospital_treatment_index % #hospital_treatment_options + 1
+			malice.notify("Hospital care pathway: %s", hospital_treatment_options[hospital_treatment_index])
+		end, function() return hospital_treatment_options[hospital_treatment_index] end),
+		ems_action("Begin hospital treatment", begin_hospital_treatment),
+		ems_action("Run discharge assessment", begin_discharge_assessment),
+		ems_action("Discharge cleared patient", discharge_hospital_patient),
+		ems_action("Register current hospital interior", register_current_hospital_interior),
+		ems_action("Unregister current interior", unregister_current_hospital_interior),
+	}
+	records.entries = {
+		ems_action("Show shift statistics", function()
+			malice.notify("Shifts %d | Calls %d | Patients %d | Exams %d", career.shifts, career.calls, career.patients, career.examinations)
+		end),
+		ems_action("Show hospital statistics", function()
+			malice.notify("Handoffs %d | Admissions %d | Discharges %d", career.handoffs, career.admissions, career.discharges)
+		end),
+		ems_action("Show latest patient examination", function() malice.notify("%s", last_exam) end),
+		ems_action("Hospital interior registry", function() malice.notify("Registered hospital interiors: %d", #hospital_interiors) end),
+	}
+end
+ems_build_pages()
+
+local function ems_show(on)
+	ems_ui_open = on
+	ems_panel:show(on)
+	ems_header:show(on)
+	ems_highlight:show(on)
+	ems_title:set(on and "MALICE MEDICAL  /  EMS" or "")
+	ems_footer:set(on and "D-PAD  NAVIGATE     ✕ SELECT     ○ BACK" or "")
+	for _, row in ipairs(ems_rows) do row.name:set(""); row.value:set("") end
+	if on then
+		ems_page = ems_pages.root
+		ems_page.selected = 1
+	end
+end
+local function ems_draw()
+	if not ems_ui_open or not ems_page then return end
+	local entries = ems_page.entries
+	local total = #entries
+	if total == 0 then return end
+	local first = math.max(1, math.min(ems_page.selected - 7, total - 7))
+	local visible_count = math.min(8, total)
+	local panel_height = 0.064 + visible_count * 0.043 + 0.055
+	ems_panel:size(0.325, panel_height)
+	ems_header:size(0.325, 0.064)
+	ems_title:set("%s", ems_page.title)
+	for i = 1, 8 do
+		local entry = entries[first + i - 1]
+		local y = 0.275 + (i - 1) * 0.043
+		if entry then
+			ems_rows[i].name:move(0.674, y)
+			ems_rows[i].value:move(0.963, y)
+			ems_rows[i].name:set("%s", entry.label)
+			local value = entry.value and (type(entry.value) == "function" and entry.value() or entry.value) or ""
+			ems_rows[i].value:set("%s", tostring(value or ""))
+			if first + i - 1 == ems_page.selected then
+				ems_highlight:move(0.663, y - 0.010)
+				ems_highlight:show(true)
+				ems_rows[i].name:color(0x101820)
+				ems_rows[i].value:color(0x176b86)
+			else
+				ems_rows[i].name:color(0xffffff)
+				ems_rows[i].value:color(0xcbd4dc)
+			end
+		else
+			ems_rows[i].name:set("")
+			ems_rows[i].value:set("")
+		end
+	end
+	ems_footer:set("D-PAD NAVIGATE   CROSS SELECT   CIRCLE BACK   |   %d/%d", ems_page.selected, total)
+end
+local function ems_back()
+	if ems_page and ems_page.parent then
+		ems_page = ems_page.parent
+		ems_page.selected = ems_page.selected or 1
+	else
+		ems_show(false)
+		pad.take()
+	end
+end
+local function ems_button(name)
+	if not ems_ui_open then return false end
+	if name == "up" or name == "down" then
+		local count = #ems_page.entries
+		if count > 0 then
+			ems_page.selected = name == "up" and ((ems_page.selected - 2) % count + 1) or (ems_page.selected % count + 1)
+			malice.sound("good")
+		end
+	elseif name == "circle" or name == "left" then
+		ems_back()
+		malice.sound("bad")
+	elseif name == "cross" then
+		local entry = ems_page.entries[ems_page.selected]
+		if entry then
+			if entry.child then
+				entry.child.parent = ems_page
+				entry.child.selected = 1
+				ems_page = entry.child
+			elseif entry.run then
+				local ok, err = pcall(entry.run)
+				if not ok then malice.log("EMS menu action failed: %s", tostring(err)); malice.notify("EMS action failed. Check plugin log.") end
+			end
+			malice.sound("good")
+		end
+	end
+	if ems_ui_open then ems_draw() end
+	return true
+end
+malice.every(0.08, function()
+	if ems_ui_open then
+		pad.take("up", "down", "left", "right", "cross", "circle", "l3")
+		ems_draw()
+	else
+		ems_panel:show(false)
+		ems_header:show(false)
+		ems_highlight:show(false)
+	end
+end)
+
 -- Other Malice plugins can subscribe to these events to build a local dispatch/radio network.
 malice.on("malice-medical:radio", function(channel, unit, message)
 	if on_duty and radio_enabled and channel == channels[channel_index] then
@@ -1024,6 +1269,36 @@ end)
 
 -- Dispatch offer controls and radio PTT use the controller without opening a menu.
 malice.on("button", function(name)
+	-- Malice-PD shortcut: L3 + Circle opens/closes the full EMS settings panel.
+	if name == "l3" or name == "circle" then
+		if pad.down("l3") and pad.down("circle") then
+			local now = malice.now()
+			if ems_combo_at == now then return end
+			ems_combo_at = now
+			ems_show(not ems_ui_open)
+			if ems_ui_open then pad.take("up", "down", "left", "right", "cross", "circle", "l3", "l1") else pad.take() end
+			return
+		end
+	end
+	if ems_ui_open then
+		ems_button(name)
+		return
+	end
+	-- Radio transmissions remain available without opening the EMS menu:
+	-- hold L1 and press Square/Triangle/Cross/Circle for quick calls.
+	if on_duty and radio_enabled and pad.down("l1") then
+		local quick = {
+			square = "Requesting backup at my location.",
+			triangle = "Patient critical. Requesting advanced support.",
+			cross = "Patient loaded. Transporting to hospital waypoint.",
+			circle = "Unit available for new assignment.",
+		}
+		if quick[name] then
+			pad.take(name)
+			broadcast_radio(quick[name])
+			return
+		end
+	end
 	if not on_duty then return end
 	if offer then
 		if name == "right" then accept_call()
@@ -1037,6 +1312,13 @@ end)
 -- Radio monitor: L1 is the default push-to-talk key. The SDK exposes controller
 -- button state and local sound playback, but not microphone capture or network voice.
 malice.every(0.05, function()
+	if ems_ui_open then
+		pad.take("l1", "up", "down", "left", "right", "cross", "circle", "l3")
+		transmitting = false
+		radio_hud:set("")
+		radio_hint:set("")
+		return
+	end
 	if not on_duty or not radio_enabled then
 		transmitting = false
 		radio_hud:set("")
@@ -1148,8 +1430,15 @@ malice.on("unload", function()
 	if hospital_mark then hospital_mark:remove() hospital_mark = nil end
 	hospital_destination = nil
 	pad.take()
+	ems_show(false)
+	ems_panel:remove()
+	ems_header:remove()
+	ems_highlight:remove()
+	ems_title:remove()
+	ems_footer:remove()
+	for _, row in ipairs(ems_rows) do row.name:remove(); row.value:remove() end
 	radio_hud:remove()
 	radio_hint:remove()
 end)
 
-malice.notify("Malice Medical loaded. Open Plugins > Malice Medical.")
+malice.notify("Malice Medical loaded. Press L3 + Circle for the EMS menu. Hold L1 + a face button for quick radio calls.")
