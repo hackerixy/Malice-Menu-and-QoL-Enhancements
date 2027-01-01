@@ -59,16 +59,22 @@ The SDK exposes controller button state, local plugin sounds and plugin-to-plugi
 2. Copy the complete `MaliceMedical` folder to `/data/malice/plugins/MaliceMedical/` on the PS5 using FTP.
 3. Ensure the entry file is `/data/malice/plugins/MaliceMedical/main.lua`.
 4. In Malice Menu, open **Plugins**, enable plugins, select **Look for new plugins**, then enable **MaliceMedical**.
-5. Open the plugin page **MALICE MEDICAL | EMS**. The custom EMS panel opens with **L3 + Circle**; use D-pad Up/Down, Cross to select and Circle to return.
+5. Open the plugin page **MALICE MEDICAL | EMS**. Press **X** to open/close the custom EMS panel; use D-pad Up/Down, Cross to select and Circle to return.
+
+The `MaliceMedical-ObjectRuntime` build artifact contains two separate files: `plugins.elf` (the plugin-host runtime) and `MaliceMedical-Full.zip` (the EMS plugin folder with generated voice clips). Install the ZIP as the plugin folder described above. `plugins.elf` is not a Lua addon and must be deployed only through the matching Malice plugin-host update procedure for your installed Malice build; do not put the ELF inside `MaliceMedical/`.
 
 The SDK's own `MalicePlugins/sdk/tools/send.py` can also be used to send a single Lua plugin file, but this project uses a folder layout so the plugin can grow into modules and assets.
 
 ## Controls
 
-- L3 + Circle: open/close the full custom EMS panel (Malice-PD-style).
+- X: open/close the full custom EMS panel (Malice-PD-style).
 - D-pad Up/Down while a dispatch offer is active and the panel is closed: cycle through up to five nearby call candidates.
-- D-pad right: accept the selected dispatch offer.
+- D-pad Right: accept the selected dispatch offer when one is active; otherwise open the on-screen radio prompt.
 - D-pad left: decline the selected dispatch offer.
+- D-pad Right (with no incoming offer): open the separate GTA-style EMS radio prompt; Up/Down selects, Cross sends, Circle closes.
+- Aim at an injured NPC while on duty: show `EMS PATIENT | X INTERACT`; Cross opens the contextual patient-care options.
+- While on foot and not assigned to an active scene, the nurse and doctor follow behind the player. They board the deployed ambulance when the player enters it and leave it again when the player exits.
+- During patient transport, the ambulance monitor shows game health plus clearly labelled simulated BP and SpO2 estimates. These are gameplay estimates, not real vitals.
 - Hold L1 while on duty with Radio Monitor enabled: show the local PTT transmitting state. L1 is captured while the radio monitor is active.
 - Hold L1 + Square/Triangle/Cross/Circle: quick radio calls for backup/critical patient/transporting/unit available.
 - Radio and dispatch histories are browsable from the custom panel. XP/rank is visible under Career & Patient Records.
@@ -80,15 +86,15 @@ This plugin is built against the SDK included in this repository. It has not yet
 
 ## Custom EMS interface and quick controls
 
-The primary EMS interface is a plugin-owned custom panel styled after Malice PD's in-game settings UI. Open or close it with **L3 + Circle**. Use D-pad Up/Down to move, Cross to select, and Circle or D-pad Left to go back. The panel groups duty/unit controls, dispatch, radio, field medical care, ambulance operations, the emergency department, and career/patient records. The original Malice plugin page remains available as a fallback.
+The primary EMS interface is a plugin-owned custom panel styled after Malice PD's in-game settings UI. Open or close it with **X**. Use D-pad Up/Down to move, Cross to select, and Circle or D-pad Left to go back. A separate patient interaction panel appears when aiming at an injured NPC; it does not replace the main EMS panel. The panel groups duty/unit controls, dispatch, radio, field medical care, ambulance operations, the emergency department, and career/patient records. The original Malice plugin page remains available as a fallback.
 
-Radio shortcuts work without opening the panel while on duty and with the radio monitor enabled: hold **L1** and press **Square** (request backup), **Triangle** (patient critical), **Cross** (transporting), or **Circle** (unit available). Holding L1 alone remains the local PTT indicator/cue; this is not microphone capture or online voice. Dispatch offers still use D-pad Right to accept and D-pad Left to decline.
+Radio shortcuts work without opening the panel while on duty and with the radio monitor enabled: hold **L1** and press **Square** (request backup), **Triangle** (patient critical), **Cross** (transporting), or **Circle** (unit available). Holding L1 alone remains the local PTT indicator/cue; this is not microphone capture or online voice. D-pad Right accepts an active dispatch offer; when no offer is active, it opens the on-screen radio prompt. D-pad Left declines an active offer.
 
 ### Certification enrollment
 
 In Career & patient records, enroll in Resuscitation (100 XP), Advanced trauma (300 XP), and Hospital care (700 XP). Enrollment is saved. CPR requires Resuscitation; both hospital pathways require Hospital care, and Trauma stabilization also requires Advanced trauma. Field care remains available from the start. These are gameplay unlocks, not real certifications. Existing XP counts toward eligibility; enroll manually to unlock.
 
-Physical stretcher transport, native treatment animations, live voice and console runtime verification remain outstanding; this update does not implement those features.
+Physical stretcher deployment and basic patient attachment are implemented, but stretcher carrying/pushing and animated paramedic transfer remain outstanding. Live voice communication and console runtime verification also remain outstanding; the radio is a local prompt/PTT simulation, not a networked voice channel.
 
 ### Secondary survey
 
