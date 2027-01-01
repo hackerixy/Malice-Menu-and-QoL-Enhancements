@@ -427,12 +427,28 @@ local function check_stretcher_carry_support()
 		malice.log("EMS stretcher carry diagnostic failed: %s", tostring(carriable))
 		return malice.notify("Carry diagnostic unavailable. Check the Malice native bridge log.")
 	end
-	if carriable then
-		malice.notify("GAME CHECK: gurney is flagged as carriable. Safe carry-config hash and slot are still unverified; movement remains disabled.")
-	else
-		malice.notify("GAME CHECK: gurney is not flagged as carriable. No carry task was started.")
+
+	-- Read-only probes only: GTA VI exposes the optimal-config lookup, but no
+	-- script evidence maps a returned config/slot to this hospital gurney yet.
+	local state_ok, state = pcall(game.GET_CARRIABLE_ENTITY_STATE, stretcher)
+	local config_parts = {}
+	for index = 0, 3 do
+		local config_ok, config = pcall(game._GET_OPTIMAL_CARRY_CONFIG, stretcher, index)
+		if config_ok then
+			config_parts[#config_parts + 1] = ("%d=%s"):format(index, tostring(config))
+		else
+			config_parts[#config_parts + 1] = ("%d=unavailable"):format(index)
+		end
 	end
-	malice.log("EMS stretcher carry diagnostic: entity=%s carriable=%s", tostring(stretcher), tostring(carriable))
+	local state_text = state_ok and tostring(state) or "unavailable"
+	local configs_text = table.concat(config_parts, ", ")
+	malice.log("EMS gurney diagnostic: entity=%s carriable=%s state=%s optimal_configs={%s}",
+		tostring(stretcher), tostring(carriable), state_text, configs_text)
+	if carriable then
+		malice.notify("GURNEY CHECK | carriable YES | state %s | config probes logged. Carry task remains disabled pending verified mapping.", state_text)
+	else
+		malice.notify("GURNEY CHECK | carriable NO | state %s | no carry task started.", state_text)
+	end
 end
 
 local function load_patient_onto_stretcher()
