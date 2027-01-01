@@ -25,6 +25,7 @@ local career = {
 	handoffs = math.max(0, math.tointeger(saved.handoffs) or 0),
 	admissions = math.max(0, math.tointeger(saved.admissions) or 0),
 	discharges = math.max(0, math.tointeger(saved.discharges) or 0),
+	xp = math.max(0, math.tointeger(saved.xp) or 0),
 	trauma_kits = math.max(0, math.tointeger(saved.trauma_kits) or 6),
 	cpr_kits = math.max(0, math.tointeger(saved.cpr_kits) or 3),
 }
@@ -63,6 +64,9 @@ local hospital_treatment_index = 1
 local patient_records = {}
 local care_busy = false
 local last_exam = "No patient examined"
+local radio_history = type(saved.radio_history) == "table" and saved.radio_history or {}
+local dispatch_history = type(saved.dispatch_history) == "table" and saved.dispatch_history or {}
+local radio_history_index, dispatch_history_index = 1, 1
 
 -- Forward-declare rows and HUD objects used by callbacks defined below.
 local duty_row, role_row, status_row, channel_row, radio_row
@@ -75,10 +79,50 @@ local function persist()
 		examinations = career.examinations, patients = career.patients,
 		handoffs = career.handoffs,
 		admissions = career.admissions, discharges = career.discharges,
+		xp = career.xp, radio_history = radio_history, dispatch_history = dispatch_history,
  		trauma_kits = career.trauma_kits, cpr_kits = career.cpr_kits,
 		hospital_interiors = hospital_interiors,
 		role = role_index, channel = channel_index, unit = unit_number,
 	})
+end
+
+
+local career_ranks = {
+	{xp = 0, name = "CADET"}, {xp = 100, name = "EMT"},
+	{xp = 300, name = "PARAMEDIC"}, {xp = 700, name = "SENIOR PARAMEDIC"},
+	{xp = 1300, name = "MEDICAL SUPERVISOR"}, {xp = 2200, name = "FIELD TRAINING OFFICER"},
+}
+local function career_rank()
+	local rank = career_ranks[1]
+	for _, candidate in ipairs(career_ranks) do if career.xp >= candidate.xp then rank = candidate end end
+	return rank
+end
+local function award_xp(amount, reason)
+	local before = career_rank().name
+	career.xp = career.xp + math.max(0, math.tointeger(amount) or 0)
+	local after = career_rank().name
+	persist()
+	if before ~= after then malice.notify("EMS PROMOTION: %s | %d career XP", after, career.xp)
+	else malice.notify("EMS career +%d XP | %d total | %s", amount, career.xp, reason or "Service recorded") end
+end
+local function push_history(list, message, limit)
+	table.insert(list, 1, ("%.0f | %s"):format(malice.now(), tostring(message)))
+	while #list > limit do table.remove(list) end
+end
+local function record_dispatch(message)
+	push_history(dispatch_history, message, 20)
+	persist()
+end
+local function show_radio_history(delta)
+	if #radio_history == 0 then return malice.notify("No radio traffic recorded yet.") end
+	radio_history_index = math.max(1, math.min(#radio_history, radio_history_index + delta))
+	radio_log_row:set("%s", radio_history[radio_history_index])
+	malice.notify("RADIO LOG %d/%d: %s", radio_history_index, #radio_history, radio_history[radio_history_index])
+end
+local function show_dispatch_history(delta)
+	if #dispatch_history == 0 then return malice.notify("No dispatch history recorded yet.") end
+	dispatch_history_index = math.max(1, math.min(#dispatch_history, dispatch_history_index + delta))
+	malice.notify("CALL LOG %d/%d: %s", dispatch_history_index, #dispatch_history, dispatch_history[dispatch_history_index])
 end
 
 local function valid_person(p)
@@ -182,9 +226,10 @@ local function remove_incident()
 end
 
 local function radio_log(message)
-	if radio_log_row then
-		radio_log_row:set("%s", message)
-	end
+	push_history(radio_history, message, 20)
+	radio_history_index = 1
+	if radio_log_row then radio_log_row:set("%s", message) end
+	persist()
 end
 
 local function broadcast_radio(message)
@@ -233,7 +278,9 @@ local function start_shift()
 	if on_duty then return end
 	on_duty = true
 	career.shifts = career.shifts + 1
+	award_xp(10, "EMS shift started")
 	status_index = 1
+	record_dispatch(("SHIFT START | EMS-%02d | %s"):format(unit_number, roles[role_index]))
 	set_status(1)
 	persist()
 	duty_row:set(true)
@@ -259,13 +306,38 @@ local function request_call()
 	local priority = ratio <= 0.25 and "PRIORITY 1 - CRITICAL"
 		or ratio <= 0.50 and "PRIORITY 2 - URGENT"
 		or ratio <= 0.75 and "PRIORITY 3 - ROUTINE" or "PRIORITY 4 - LOW"
-	offer = {
-		ped = p, hp = hp, max = max_hp, priority = priority,
-		expires = malice.now() + 25,
-	}
+	local candidates = {}
+	for _, candidate in ipairs(nearby) do
+		if #candidates >= 5 then break end
+		local ratio = candidate.hp / candidate.max
+		local candidate_priority = ratio <= 0.25 and "PRIORITY 1 - CRITICAL"
+			or ratio <= 0.50 and "PRIORITY 2 - URGENT"
+			or ratio <= 0.75 and "PRIORITY 3 - ROUTINE" or "PRIORITY 4 - LOW"
+		candidates[#candidates + 1] = {ped = candidate.ped, hp = candidate.hp, max = candidate.max, priority = candidate_priority}
+	end
+	offer = {ped = p, hp = hp, max = max_hp, priority = priority, candidates = candidates, selected = 1, expires = malice.now() + 35}
 	local street = malice.street(malice.where(p)) or "Unknown location"
-	malice.notify("EMS %s: injured person near %s. D-pad RIGHT accept, LEFT decline.", priority, street)
+	record_dispatch(("OFFER | %s | %s"):format(priority, street))
+	malice.notify("DISPATCH OFFER: %s near %s. %d nearby calls. D-pad UP/DOWN selects; RIGHT accepts; LEFT declines.",
+		priority, street, #candidates)
 	malice.sound("good")
+end
+
+local function cycle_dispatch_offer(delta)
+	if not offer or not offer.candidates or #offer.candidates < 2 then
+		return malice.notify("No additional dispatch offers are available.")
+	end
+	for _ = 1, #offer.candidates do
+		offer.selected = ((offer.selected - 1 + delta) % #offer.candidates) + 1
+		local candidate = offer.candidates[offer.selected]
+		if alive(candidate.ped) then
+			offer.ped, offer.hp, offer.max, offer.priority = candidate.ped, candidate.hp, candidate.max, candidate.priority
+			local street = malice.street(malice.where(candidate.ped)) or "Unknown location"
+			return malice.notify("CALL %d/%d | %s | %s", offer.selected, #offer.candidates, candidate.priority, street)
+		end
+	end
+	offer = nil
+	malice.notify("All offered dispatch patients are no longer available.")
 end
 
 local function accept_call()
@@ -283,6 +355,8 @@ local function accept_call()
 		mark = malice.mark(o.ped, {style = "objective", icon = "npc_target"}),
 	}
 	career.calls = career.calls + 1
+	record_dispatch(("ASSIGNED | %s | %s"):format(o.priority, malice.street(malice.where(o.ped)) or "Unknown location"))
+	award_xp(20, "Dispatch assignment")
 	set_status(2)
 	persist()
 	malice.send("malice-medical:dispatch", ("EMS-%02d"):format(unit_number), incident.ped, incident.priority)
@@ -415,6 +489,7 @@ local function begin_patient_care(kind)
 			game.SET_ENTITY_HEALTH(target, math.max(25, math.floor(game.GET_ENTITY_MAX_HEALTH(target, false) * 0.30)), malice.me(), false, false)
 			if alive(target) then
 				career.cpr_kits = math.max(0, career.cpr_kits - 1)
+				award_xp(30, "Successful resuscitation")
 				if not patient_records[target] then career.patients = career.patients + 1 end
 				record = patient_records[target] or {}
 				record.last_treatment = malice.now()
@@ -438,6 +513,7 @@ local function begin_patient_care(kind)
 				local actual_hp = health_of(target)
 				if actual_hp and actual_hp > hp then
 					career.trauma_kits = math.max(0, career.trauma_kits - 1)
+					award_xp(15, "Successful field treatment")
 					if not patient_records[target] then career.patients = career.patients + 1 end
 					record = patient_records[target] or {}
 					record.last_treatment = malice.now()
@@ -743,6 +819,8 @@ local function complete_hospital_handoff()
 		if hospital_patient_row then hospital_patient_row:set(("Bed %d | ADMITTED | Awaiting treatment"):format(bed_index)) end
 		career.handoffs = career.handoffs + 1
 		career.admissions = career.admissions + 1
+		record_dispatch(("HOSPITAL ADMISSION | ED BED %d"):format(bed_index))
+		award_xp(20, "Confirmed hospital admission")
 		career.trauma_kits = math.min(6, career.trauma_kits + 2)
 		career.cpr_kits = math.min(3, career.cpr_kits + 1)
 		persist()
@@ -901,6 +979,8 @@ local function discharge_hospital_patient()
 	patient_records[patient] = record
 	record_hospital_event(patient, "DISCHARGED", "ED record closed")
 	career.discharges = career.discharges + 1
+	record_dispatch("PATIENT DISCHARGED | ED record closed")
+	award_xp(15, "Successful patient discharge")
 	persist()
 	malice.send("malice-medical:discharge", ("EMS-%02d"):format(unit_number), patient, "discharged")
 	release_hospital_bed(patient)
@@ -1093,6 +1173,8 @@ local function ems_build_pages()
 	radio.entries = {
 		ems_action("Cycle radio channel", function() set_channel(channel_index % #channels + 1) end,
 			function() return channels[channel_index] end),
+		ems_action("Previous radio log", function() show_radio_history(1) end),
+		ems_action("Next radio log", function() show_radio_history(-1) end),
 		ems_action("Toggle radio monitor", function() radio_enabled = not radio_enabled; if not radio_enabled then transmitting=false end; malice.notify("Radio monitor: %s", radio_enabled and "ON" or "OFF") end,
 			function() return radio_enabled and "ON" or "OFF" end),
 		ems_action("Request backup", function() broadcast_radio("Requesting backup at my location.") end),
@@ -1156,6 +1238,12 @@ local function ems_build_pages()
 		ems_action("Show hospital statistics", function()
 			malice.notify("Handoffs %d | Admissions %d | Discharges %d", career.handoffs, career.admissions, career.discharges)
 		end),
+		ems_action("Career rank and XP", function() malice.notify("%s | %d XP", career_rank().name, career.xp) end,
+			function() return ("%s | %d XP"):format(career_rank().name, career.xp) end),
+		ems_action("Previous dispatch record", function() show_dispatch_history(1) end),
+		ems_action("Next dispatch record", function() show_dispatch_history(-1) end),
+		ems_action("Previous radio log", function() show_radio_history(1) end),
+		ems_action("Next radio log", function() show_radio_history(-1) end),
 		ems_action("Show latest patient examination", function() malice.notify("%s", last_exam) end),
 		ems_action("Hospital interior registry", function() malice.notify("Registered hospital interiors: %d", #hospital_interiors) end),
 	}
@@ -1267,13 +1355,27 @@ malice.on("malice-medical:radio", function(channel, unit, message)
 	end
 end)
 
+malice.on("malice-medical:unit_status", function(unit, role, status, channel)
+	if on_duty and radio_enabled and channel == channels[channel_index] then
+		radio_log(("UNIT STATUS | %s | %s | %s"):format(tostring(unit), tostring(role), tostring(status)))
+		malice.notify("EMS NETWORK: %s %s | %s", tostring(unit), tostring(role), tostring(status))
+	end
+end)
+
+malice.on("malice-medical:dispatch", function(unit, patient, priority)
+	if on_duty and radio_enabled then
+		radio_log(("DISPATCH RX | %s | %s"):format(tostring(unit), tostring(priority)))
+		malice.notify("EMS DISPATCH: %s assigned %s", tostring(unit), tostring(priority))
+	end
+end)
+
 -- Dispatch offer controls and radio PTT use the controller without opening a menu.
 malice.on("button", function(name)
 	-- Malice-PD shortcut: L3 + Circle opens/closes the full EMS settings panel.
 	if name == "l3" or name == "circle" then
 		if pad.down("l3") and pad.down("circle") then
 			local now = malice.now()
-			if ems_combo_at == now then return end
+			if now - ems_combo_at < 0.45 then return end
 			ems_combo_at = now
 			ems_show(not ems_ui_open)
 			if ems_ui_open then pad.take("up", "down", "left", "right", "cross", "circle", "l3", "l1") else pad.take() end
@@ -1301,10 +1403,16 @@ malice.on("button", function(name)
 	end
 	if not on_duty then return end
 	if offer then
-		if name == "right" then accept_call()
+		if name == "right" then
+			accept_call()
 		elseif name == "left" then
+			record_dispatch(("DECLINED | %s"):format(offer.priority or "UNKNOWN"))
 			offer = nil
 			malice.notify("Dispatch: call declined.")
+		elseif name == "up" then
+			cycle_dispatch_offer(-1)
+		elseif name == "down" then
+			cycle_dispatch_offer(1)
 		end
 	end
 end)
@@ -1352,6 +1460,7 @@ end)
 -- Keep dispatch offers from hanging forever; keep unit status and counters current.
 malice.every(1, function()
 	if offer and malice.now() > offer.expires then
+		record_dispatch(("EXPIRED | %s"):format(offer.priority or "UNKNOWN"))
 		offer = nil
 		malice.notify("Dispatch: offer expired.")
 	end
