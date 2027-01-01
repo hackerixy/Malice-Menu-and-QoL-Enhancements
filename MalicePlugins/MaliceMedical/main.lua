@@ -473,6 +473,7 @@ local function close_shift()
 	if not on_duty then return end
 	on_duty = false
 	transmitting = false
+	patient_loading_busy = false
 	hospital_transfer_busy = false
 	hospital_treatment_busy = false
 	hospital_assessment_busy = false
@@ -1963,6 +1964,7 @@ end)
 malice.on("unload", function()
 	on_duty = false
 	transmitting = false
+	patient_loading_busy = false
 	care_busy = false
 	hospital_treatment_busy = false
 	hospital_assessment_busy = false
