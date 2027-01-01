@@ -35,6 +35,11 @@ local patient_records = {}
 local last_exam = "No patient examined"
 local last_tx_beep = 0
 
+-- Forward-declare rows and HUD objects used by callbacks defined below.
+local duty_row, role_row, status_row, channel_row, radio_row
+local patient_row, exam_row, stats_row
+local radio_hud, radio_hint
+
 local function persist()
 	malice.save({
 		shifts = career.shifts, calls = career.calls,
@@ -84,7 +89,7 @@ end
 
 local function set_status(index)
 	status_index = math.max(1, math.min(#statuses, index))
-	status_row:label("Unit status: " .. statuses[status_index])
+	persist()
 end
 
 local function set_channel(index)
@@ -102,7 +107,6 @@ local function close_shift()
 	pad.take()
 	radio_hud:set("")
 	radio_hint:set("")
-	duty_row:set(false)
 	persist()
 	malice.notify("EMS: You are now off duty.")
 end
@@ -203,7 +207,7 @@ role_row = menu.choice("Medical role", roles, role_index, function(index)
 	role_index = index
 	persist()
 end)
-status_row = menu.info("Unit status", statuses[status_index])
+status_row = menu.choice("Unit status", statuses, status_index, set_status)
 channel_row = menu.choice("Radio channel", channels, channel_index, set_channel)
 radio_row = menu.toggle("Radio monitor", true, function(on)
 	radio_enabled = on
