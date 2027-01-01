@@ -298,6 +298,30 @@ local function load_patient()
 	malice.notify("No rear passenger seat is free. Clear a seat before loading.")
 end
 
+local function deploy_backup_medics()
+	if not on_duty then return malice.notify("Go on duty first.") end
+	for i = #crew, 1, -1 do
+		if not alive(crew[i]) then table.remove(crew, i) end
+	end
+	if #crew >= 4 then return malice.notify("All four EMS crew slots are already assigned.") end
+	local models = {"s_m_m_paramedic_01", "s_f_y_scrubs_01"}
+	local target = incident and alive(incident.ped) and incident.ped or malice.me()
+	local added = 0
+	malice.run(function()
+		for _, model in ipairs(models) do
+			if #crew >= 4 then break end
+			local ok, member = pcall(malice.spawn_person, model, malice.ahead(3 + #crew, malice.me()), malice.heading())
+			if ok and member and alive(member) then
+				crew[#crew + 1] = member
+				added = added + 1
+				game.TASK_GO_TO_ENTITY(member, target, -1, 2.0, 1.0)
+			end
+		end
+		malice.notify(added > 0 and ("Backup medical team deployed: %d additional medic(s)."):format(added)
+			or "Backup team could not be spawned. Check available ped models and plugin log.")
+	end)
+end
+
 local function stage_crew_at_patient()
 	if not on_duty then return malice.notify("Go on duty first.") end
 	local target = incident and incident.ped
@@ -1472,6 +1496,7 @@ local function ems_build_pages()
 			end
 			malice.notify("Crew instructed to follow.")
 		end),
+		ems_action("Deploy backup medical team", deploy_backup_medics, function() return ("%d/4 CREW"):format(#crew) end),
 		ems_action("Crew respond to active patient", stage_crew_at_patient),
 		ems_action("Cycle ambulance lights / siren", cycle_siren, function() return ({"OFF", "LIGHTS", "LIGHTS + SIREN"})[siren_mode + 1] end),
 		ems_action("Route to nearest registered hospital", function() if not nearest_hospital_route() then malice.notify("Load patient and register a hospital first.") end end),
