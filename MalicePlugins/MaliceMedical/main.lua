@@ -1104,15 +1104,22 @@ local function complete_hospital_handoff()
 	if distance(patient) > 12.0 then
 		return malice.notify("Park near the hospital entrance before starting patient transfer.")
 	end
+	local vehicle_speed = game.GET_ENTITY_SPEED(ambulance)
+	if vehicle_speed and vehicle_speed > 1.0 then
+		return malice.notify("Stop the ambulance completely before unloading the patient.")
+	end
+	if malice.where():distance(malice.where(ambulance)) > 12.0 then
+		return malice.notify("Move beside the ambulance to supervise hospital unloading.")
+	end
 	local bed_index = allocate_hospital_bed(patient)
 	if not bed_index then return malice.notify("Emergency department is full. Discharge a patient before accepting another admission.") end
 	hospital_transfer_busy = true
 	patient_row:set(("Hospital transfer in progress | ED bed %d reserved"):format(bed_index))
 	malice.notify("Hospital transfer started. Waiting for patient to exit the ambulance safely.")
-	game.TASK_LEAVE_ANY_VEHICLE(patient, 0, 0)
+	game.TASK_LEAVE_VEHICLE(patient, ambulance, 0, 0, 0)
 	malice.run(function()
 		local transferred = false
-		for elapsed = 1, 8 do
+		for elapsed = 1, 12 do
 			malice.wait(1)
 			if not on_duty or not alive(patient) or incident == nil or incident.ped ~= patient then break end
 			if not game.IS_PED_IN_ANY_VEHICLE(patient, false, false, false)
