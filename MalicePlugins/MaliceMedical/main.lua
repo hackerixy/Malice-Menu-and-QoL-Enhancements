@@ -422,6 +422,8 @@ end
 local function close_call()
 	if not incident then return malice.notify("There is no active call.") end
 	remove_incident()
+	if hospital_mark then hospital_mark:remove() hospital_mark = nil end
+	hospital_destination = nil
 	set_status(1)
 	patient_row:set("No active patient")
 	malice.notify("Dispatch: incident closed.")
@@ -536,6 +538,8 @@ malice.every(1, function()
 	end
 	if incident and not alive(incident.ped) then
 		remove_incident()
+		if hospital_mark then hospital_mark:remove() hospital_mark = nil end
+		hospital_destination = nil
 		set_status(1)
 		malice.notify("Dispatch: patient is no longer available. Incident closed.")
 	end
@@ -550,6 +554,8 @@ malice.on("unload", function()
 	offer = nil
 	remove_incident()
 	remove_ambulance()
+	if hospital_mark then hospital_mark:remove() hospital_mark = nil end
+	hospital_destination = nil
 	pad.take()
 	radio_hud:remove()
 	radio_hint:remove()
