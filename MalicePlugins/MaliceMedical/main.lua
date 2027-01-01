@@ -450,19 +450,28 @@ local function record_field_assessment(target)
 	local breathing = responsiveness == "UNRESPONSIVE" and "NOT ASSESSABLE" or "NOT EXPOSED BY SDK"
 	local record = patient_records[target] or {}
 	last_examined_patient = target
+	local bleeding = record.bleeding == true or (record.bleeding ~= false and ratio <= 0.35)
+	local condition = ratio <= 0.25 and "CRITICAL" or ratio <= 0.50 and "SERIOUS" or ratio <= 0.75 and "MODERATE" or "MINOR"
+	local injury = ratio <= 0.25 and "Major trauma suspected" or ratio <= 0.50 and "Significant injury suspected" or ratio <= 0.75 and "Minor injury suspected" or "Stable / monitor"
 	local survey = {at = malice.now(), health = hp, maximum = max_hp, ratio = ratio,
-		condition = ratio <= 0.25 and "CRITICAL" or ratio <= 0.50 and "SERIOUS" or ratio <= 0.75 and "MODERATE" or "MINOR",
-		responsiveness = responsiveness, circulation = circulation, breathing = breathing,
-		bleeding = record.bleeding and "SIMULATED BLEEDING" or "NO BLEED FLAG"}
+		condition = condition, responsiveness = responsiveness, circulation = circulation, breathing = breathing,
+		bleeding = bleeding and "SIMULATED BLEEDING" or "NO BLEED FLAG"}
+	if not patient_records[target] then career.patients = career.patients + 1 end
+	record.health, record.maximum, record.condition, record.injury = hp, max_hp, condition, injury
+	record.bleeding = bleeding
+	record.bleeding_checked = malice.now()
+	record.bleed_next_tick = record.bleed_next_tick or (bleeding and malice.now() + 8 or nil)
 	record.field_assessments = record.field_assessments or {}
 	table.insert(record.field_assessments, 1, survey)
 	while #record.field_assessments > 10 do table.remove(record.field_assessments) end
 	record.last_field_assessment = survey
 	patient_records[target] = record
+	career.examinations = career.examinations + 1
 	last_exam = ("PRIMARY SURVEY | %s | %s | HP %d/%d"):format(survey.condition, responsiveness, hp, max_hp)
 	if exam_row then exam_row:set(last_exam) end
+	if incident and incident.ped == target then incident.stage = "On scene"; set_status(3) end
 	persist()
-	malice.notify("PRIMARY SURVEY | %s | %s | Circulation: %s | HP %d/%d. Breathing/pulse/BP/SpO2 are not exposed as real vitals by this SDK.", survey.condition, responsiveness, circulation, hp, max_hp)
+	malice.notify("PRIMARY SURVEY | %s | %s | Circulation: %s | %s | HP %d/%d. Breathing/pulse/BP/SpO2 are not exposed as real vitals by this SDK.", survey.condition, responsiveness, circulation, survey.bleeding, hp, max_hp)
 end
 local function examine_patient()
 	if not on_duty then return malice.notify("Go on duty first.") end
