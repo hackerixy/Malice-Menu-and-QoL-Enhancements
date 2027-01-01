@@ -266,8 +266,10 @@ local function deploy_ambulance()
 	end)
 end
 
+local patient_loading_busy = false
 local function load_patient()
 	if not on_duty then return malice.notify("Go on duty first.") end
+	if patient_loading_busy then return malice.notify("Patient loading is already in progress.") end
 	if not ambulance or not malice.exists(ambulance) then
 		return malice.notify("Deploy an EMS ambulance first.")
 	end
@@ -281,22 +283,37 @@ local function load_patient()
 	end
 	local seats = game.GET_VEHICLE_MODEL_NUMBER_OF_SEATS(game.GET_ENTITY_MODEL(ambulance))
 	if not seats or seats < 2 then return malice.notify("This vehicle has no passenger seat available.") end
-	for seat = 1, seats - 2 do
-		if game.IS_VEHICLE_SEAT_FREE(ambulance, seat) then
-			game.SET_PED_INTO_VEHICLE(target, ambulance, seat)
-			if game.GET_PED_IN_VEHICLE_SEAT(ambulance, seat) == target then
-				incident.stage = "Transporting"
-				set_status(4)
-				if not nearest_hospital_route() then malice.notify("Register a hospital interior to enable automatic routing.") end
-				patient_row:set("Patient loaded | Transporting")
-				malice.send("malice-medical:patient_loaded", ("EMS-%02d"):format(unit_number), target, ambulance)
-				malice.notify("Patient loaded. Drive to the hospital; hospital handoff is the next phase.")
-				return
-			end
-			return malice.notify("Could not secure the patient in the ambulance.")
-		end
+	local seat
+	for candidate = 1, seats - 2 do
+		if game.IS_VEHICLE_SEAT_FREE(ambulance, candidate) then seat = candidate break end
 	end
-	malice.notify("No rear passenger seat is free. Clear a seat before loading.")
+	if not seat then return malice.notify("No rear passenger seat is free. Clear a seat before loading.") end
+	patient_loading_busy = true
+	patient_row:set("Assisting patient into ambulance...")
+	malice.notify("Assisting patient into the ambulance. Keep the vehicle stopped and nearby.")
+	malice.run(function()
+		-- Use the game's vehicle-entry task rather than teleporting the patient into a seat.
+		game.TASK_ENTER_VEHICLE(target, ambulance, 12000, seat, 1.0, 1)
+		local loaded = malice.wait_until(function()
+			return not on_duty or not alive(target)
+				or game.GET_PED_IN_VEHICLE_SEAT(ambulance, seat) == target
+			end, 12)
+		patient_loading_busy = false
+		if not on_duty or not alive(target) or not incident or incident.ped ~= target then
+			patient_row:set("Patient loading cancelled")
+			return malice.notify("Patient loading cancelled: the incident or patient is no longer active.")
+		end
+		if not loaded or game.GET_PED_IN_VEHICLE_SEAT(ambulance, seat) ~= target then
+			patient_row:set("Assisted loading failed | reposition ambulance")
+			return malice.notify("Patient could not enter the ambulance. Check the rear access and try again.")
+		end
+		incident.stage = "Transporting"
+		set_status(4)
+		if not nearest_hospital_route() then malice.notify("Register a hospital interior to enable automatic routing.") end
+		patient_row:set("Patient loaded | Transporting")
+		malice.send("malice-medical:patient_loaded", ("EMS-%02d"):format(unit_number), target, ambulance)
+		malice.notify("Patient secured in ambulance. Drive to the hospital and complete the ED handoff.")
+	end)
 end
 
 local function deploy_backup_medics()
