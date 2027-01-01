@@ -335,6 +335,7 @@ local function start_shift()
 	persist()
 	duty_row:set(true)
 	malice.send("malice-medical:unit_status", ("EMS-%02d"):format(unit_number), roles[role_index], statuses[status_index], channels[channel_index])
+	deploy_ambulance()
 	malice.notify("EMS: %s %02d is on duty. Dispatch is available.", roles[role_index], unit_number)
 end
 
@@ -373,6 +374,7 @@ local function request_call()
 	malice.sound("good")
 end
 
+local next_dispatch_at = 0
 local function cycle_dispatch_offer(delta)
 	if not offer or not offer.candidates or #offer.candidates < 2 then
 		return malice.notify("No additional dispatch offers are available.")
@@ -1243,6 +1245,7 @@ local radio_hint = malice.text("", 0.02, 0.12, {
 local ems_ui_open = false
 local ems_combo_at = -1
 local ems_page
+local radio_page
 local ems_panel = malice.panel(0.655, 0.185, 0.325, 0.44, {
 	hidden = true, color = 0x0b0f16, alpha = 0.92, round = 24
 })
@@ -1256,13 +1259,13 @@ local ems_title = malice.text("", 0.671, 0.217, {
 	size = 37, color = 0xffffff, font = "heavy", outline = true
 })
 local ems_footer = malice.text("D-PAD  NAVIGATE     ✕ SELECT     ○ BACK", 0.671, 0.615, {
-	size = 20, color = 0xcbd4dc, outline = true
+	size = 24, color = 0xcbd4dc, outline = true
 })
 local ems_rows = {}
 for i = 1, 8 do
 	ems_rows[i] = {
-		name = malice.text("", 0.674, 0.275 + (i - 1) * 0.043, {size = 26, color = 0xffffff, outline = true}),
-		value = malice.text("", 0.963, 0.275 + (i - 1) * 0.043, {size = 24, color = 0xcbd4dc, align = "right", outline = true}),
+		name = malice.text("", 0.674, 0.275 + (i - 1) * 0.043, {size = 32, color = 0xffffff, outline = true}),
+		value = malice.text("", 0.963, 0.275 + (i - 1) * 0.043, {size = 28, color = 0xcbd4dc, align = "right", outline = true}),
 	}
 end
 
@@ -1281,6 +1284,7 @@ local function ems_build_pages()
 	local duty = ems_page("DUTY & UNIT", {})
 	local dispatch = ems_page("DISPATCH", {})
 	local radio = ems_page("RADIO", {})
+	radio_page = radio
 	local field = ems_page("FIELD MEDICAL", {})
 	local ambulance_ops = ems_page("AMBULANCE", {})
 	local ed = ems_page("EMERGENCY DEPARTMENT", {})
@@ -1565,6 +1569,15 @@ malice.on("button", function(name)
 		end
 	end
 	if not on_duty then return end
+	if name == "right" and not offer and radio_enabled then
+		ems_show(true)
+		radio_page.parent = ems_pages.root
+		radio_page.selected = 1
+		ems_page = radio_page
+		pad.take("up", "down", "left", "right", "cross", "circle", "l3", "l1")
+		ems_draw()
+		return
+	end
 	if offer then
 		if name == "right" then
 			accept_call()
@@ -1620,8 +1633,13 @@ malice.every(0.05, function()
 	end
 end)
 
+-- Automatic dispatch polling: only offer real nearby injured NPCs, never fabricate a patient.
 -- Keep dispatch offers from hanging forever; keep unit status and counters current.
 malice.every(1, function()
+	if on_duty and status_index == 1 and not incident and not offer and malice.now() >= next_dispatch_at then
+		next_dispatch_at = malice.now() + math.random(30, 60)
+		if #injured_people(250) > 0 then request_call() end
+	end
 	if offer and malice.now() > offer.expires then
 		record_dispatch(("EXPIRED | %s"):format(offer.priority or "UNKNOWN"))
 		offer = nil
