@@ -44,7 +44,7 @@ local last_tx_beep = 0
 
 -- Forward-declare rows and HUD objects used by callbacks defined below.
 local duty_row, role_row, status_row, channel_row, radio_row
-local patient_row, exam_row, stats_row, care_row, ambulance_row
+local patient_row, exam_row, stats_row, care_row, ambulance_row, radio_log_row
 local radio_hud, radio_hint
 
 local function persist()
@@ -135,6 +135,7 @@ local function load_patient()
 				incident.stage = "Transporting"
 				set_status(4)
 				patient_row:set("Patient loaded | Transporting")
+				malice.send("malice-medical:patient_loaded", ("EMS-%02d"):format(unit_number), target, ambulance)
 				malice.notify("Patient loaded. Drive to the hospital; hospital handoff is the next phase.")
 				return
 			end
@@ -149,9 +150,26 @@ local function remove_incident()
 	incident = nil
 end
 
+local function radio_log(message)
+	if radio_log_row then
+		radio_log_row:set("%s", message)
+	end
+end
+
+local function broadcast_radio(message)
+	if not on_duty then return malice.notify("Go on duty first.") end
+	if not radio_enabled then return malice.notify("Radio monitor is disabled.") end
+	local channel = channels[channel_index]
+	local unit = ("EMS-%02d"):format(unit_number)
+	malice.send("malice-medical:radio", channel, unit, message)
+	radio_log(("TX %s | %s"):format(channel, message))
+	malice.notify("EMS radio [%s]: %s", channel, message)
+end
+
 local function set_status(index)
 	status_index = math.max(1, math.min(#statuses, index))
 	persist()
+	malice.send("malice-medical:unit_status", ("EMS-%02d"):format(unit_number), roles[role_index], statuses[status_index], channels[channel_index])
 end
 
 local function set_channel(index)
@@ -184,6 +202,7 @@ local function start_shift()
 	set_status(1)
 	persist()
 	duty_row:set(true)
+	malice.send("malice-medical:unit_status", ("EMS-%02d"):format(unit_number), roles[role_index], statuses[status_index], channels[channel_index])
 	malice.notify("EMS: %s %02d is on duty. Dispatch is available.", roles[role_index], unit_number)
 end
 
@@ -221,6 +240,7 @@ local function accept_call()
 	career.calls = career.calls + 1
 	set_status(2)
 	persist()
+	malice.send("malice-medical:dispatch", ("EMS-%02d"):format(unit_number), incident.ped, "accepted")
 	malice.notify("Dispatch: %s %02d assigned. Proceed to the patient.", roles[role_index], unit_number)
 end
 
@@ -425,6 +445,7 @@ local function complete_hospital_handoff()
 	hospital_destination = nil
 	set_status(5)
 	patient_row:set("Hospital handoff complete")
+	malice.send("malice-medical:handoff", ("EMS-%02d"):format(unit_number), patient, "complete")
 	malice.notify("EMS: patient handed off at the selected GPS destination. Unit status: At hospital.")
 end
 
@@ -453,6 +474,11 @@ radio_row = menu.toggle("Radio monitor", true, function(on)
 	radio_enabled = on
 	if not on then transmitting = false end
 end)
+radio_log_row = menu.info("Radio log", "No radio traffic")
+menu.button("Radio: Request backup", function() broadcast_radio("Requesting backup at my location.") end)
+menu.button("Radio: Patient critical", function() broadcast_radio("Patient critical. Requesting advanced support.") end)
+menu.button("Radio: Transporting", function() broadcast_radio("Patient loaded. Transporting to hospital waypoint.") end)
+menu.button("Radio: Unit available", function() broadcast_radio("Unit available for new assignment.") end)
 menu.button("Request emergency dispatch", request_call)
 menu.button("Deploy EMS ambulance", deploy_ambulance)
 menu.button("Load active patient into ambulance", load_patient)
@@ -476,6 +502,14 @@ local radio_hud = malice.text("", 0.02, 0.08, {
 local radio_hint = malice.text("", 0.02, 0.12, {
 	size = 23, color = 0xffffff, outline = true
 })
+
+-- Other Malice plugins can subscribe to these events to build a local dispatch/radio network.
+malice.on("malice-medical:radio", function(channel, unit, message)
+	if channel == channels[channel_index] then
+		radio_log(("RX %s | %s: %s"):format(channel, unit, message))
+		malice.notify("EMS radio [%s] %s: %s", channel, unit, message)
+	end
+end)
 
 -- Dispatch offer controls and radio PTT use the controller without opening a menu.
 malice.on("button", function(name)
