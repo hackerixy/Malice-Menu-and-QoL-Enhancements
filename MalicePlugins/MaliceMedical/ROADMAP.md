@@ -35,3 +35,14 @@
 - Added independent radio quick-call combos while on duty: hold L1 + Square/Triangle/Cross/Circle for backup/critical/transporting/available. L1 alone remains the local PTT indicator, not live voice.
 - Existing D-pad dispatch accept/decline behavior remains intact.
 - Build-time Lua syntax validation is required; in-game PS5/GTA VI UI layout, button interception and gameplay compatibility still need user runtime testing.
+
+
+## Full EMS expansion batch (implemented; build/runtime validation pending)
+
+- Dispatch offer board now prepares up to five nearby injured-NPC candidates. D-pad Up/Down cycles the selected offer while the panel is closed; D-pad Right accepts and D-pad Left declines. Candidate availability is rechecked while cycling.
+- Persistent dispatch activity history stores the latest 20 events, including shift start, offer, assignment, decline, expiry, hospital admission, discharge and incident closure.
+- Persistent radio history stores the latest 20 TX/RX/status entries and is browsable from the custom radio page and career/records page.
+- Added local inbound listeners for unit-status and dispatch events, in addition to the radio traffic event.
+- Added persistent career XP and six game-progression ranks: Cadet, EMT, Paramedic, Senior Paramedic, Medical Supervisor and Field Training Officer. XP rewards are attached to shifts, call assignment, successful field treatment/CPR, hospital admission and discharge.
+- Hardened the L3 + Circle menu combo with a 0.45-second debounce to avoid accidental double toggles from both controller-button callbacks.
+- These are gameplay progression and local plugin event features, not real-world EMS certification, online dispatch or live voice communications.
