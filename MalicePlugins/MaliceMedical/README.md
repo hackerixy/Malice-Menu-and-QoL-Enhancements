@@ -38,6 +38,11 @@ A standalone EMS job plugin for Malice Menu, written for the Malice Lua 5.4 plug
 - Saved career counters and patient examination summary.
 - Cleanup of markers, HUD and controller capture on plugin unload.
 
+
+- Field primary-survey snapshots for the active/last examined patient: health trend, gameplay condition tier, responsiveness flag, simulated bleeding flag and timestamp; up to ten snapshots can be browsed. These are game-state indicators, not real clinical vitals. The SDK does not expose reliable blood pressure, pulse, respiratory rate or oxygen saturation here.
+- Rank-scaled equipment capacity: each career rank increases the maximum trauma/CPR kit loadout. Successful hospital handoff replenishes supplies within the rank cap, and a dedicated resupply action refills the loadout while inside a registered hospital interior.
+- Radio priority alert queue: up to eight recent inbound radio/dispatch/unit-status alerts, severity-ranked and browsable/clearable from the radio and records pages. Added canned 10-4 acknowledgement, en-route and 10-7 out-of-service status-code transmissions.
+
 ## Hospital setup and verification boundary
 
 The SDK documents `GET_INTERIOR_FROM_ENTITY`, so the plugin can verify that the player is currently inside an interior whose ID has been registered. To register one, enter a confirmed hospital interior while on duty and select **Register current hospital interior**. Use **Unregister current interior** to remove the current interior from the allowlist.
@@ -46,7 +51,7 @@ This is an explicit user-maintained allowlist, not automatic recognition of hosp
 
 ## Radio capability boundary
 
-The SDK exposes controller button state, local plugin sounds and plugin-to-plugin events. It does **not** expose a documented microphone capture, voice encoder or online voice-channel transport API. The current PTT is therefore a local transmit-state indicator with confirmation tones; it is not live two-way voice. Canned radio messages and event notifications are routed through the SDK's local plugin-to-plugin event bus when another plugin subscribes. This is not a network dispatch service or live voice.
+The SDK exposes controller button state, local plugin sounds and plugin-to-plugin events. It does **not** expose a documented microphone capture, voice encoder or online voice-channel transport API. The current PTT is therefore a local transmit-state indicator with confirmation tones; it is not live two-way voice. Priority alerts are local plugin events/notifications and are not a networked dispatch service. Canned radio messages and event notifications are routed through the SDK's local plugin-to-plugin event bus when another plugin subscribes. This is not a network dispatch service or live voice.
 
 ## Installation
 
@@ -70,7 +75,7 @@ The SDK's own `MalicePlugins/sdk/tools/send.py` can also be used to send a singl
 
 ## Compatibility and safety
 
-This plugin is built against the SDK included in this repository. It has not yet been run on a PS5 or validated against a live GTA VI game session. Treatment and CPR procedures use documented game natives but still require PS5 in-game verification. The generated SDK task library does not expose `TASK_PLAY_ANIM`, so no CPR animation is claimed or faked. Hospital verification is only as trustworthy as the manually registered interior allowlist; it is not automatic hospital-name/building recognition. Supply restocking is tied to a successful registered-interior handoff. Stretcher handling, safe transfer animations, ambulance AI, physical bed props, advanced hospital care and actual voice communications remain subsequent implementation tasks. Bleeding and injury labels are gameplay simulation inferred from the NPC health ratio, not anatomical diagnosis or real medical assessment. Bleeding simulation is only applied to an accepted active dispatch after patient examination. Do not interpret these labels as a complete medical diagnosis.
+This plugin is built against the SDK included in this repository. It has not yet been run on a PS5 or validated against a live GTA VI game session. Treatment and CPR procedures use documented game natives but still require PS5 in-game verification. The generated SDK task library does not expose `TASK_PLAY_ANIM`, so no CPR animation is claimed or faked. Hospital verification is only as trustworthy as the manually registered interior allowlist; it is not automatic hospital-name/building recognition. Supply restocking is tied to a successful registered-interior handoff. Stretcher handling, safe transfer animations, ambulance AI, physical bed props, advanced hospital care and actual voice communications remain subsequent implementation tasks. Bleeding and injury labels are gameplay simulation inferred from the NPC health ratio, not anatomical diagnosis or real medical assessment. Primary-survey history stores health-derived game indicators and does not fabricate pulse, blood pressure, respiratory rate or SpO2 values. Bleeding simulation is only applied to an accepted active dispatch after patient examination. Do not interpret these labels as a complete medical diagnosis.
 
 
 ## Custom EMS interface and quick controls
