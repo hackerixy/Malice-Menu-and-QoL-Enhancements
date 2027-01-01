@@ -1119,9 +1119,26 @@ local function complete_hospital_handoff()
 	game.TASK_LEAVE_VEHICLE(patient, ambulance, 0, 0, 0)
 	malice.run(function()
 		local transferred = false
+		local failure_reason = "Patient did not exit the ambulance within 12 seconds."
 		for elapsed = 1, 12 do
 			malice.wait(1)
-			if not on_duty or not alive(patient) or incident == nil or incident.ped ~= patient then break end
+			if not on_duty or not alive(patient) or incident == nil or incident.ped ~= patient then
+				failure_reason = "Transfer cancelled because the duty shift or active patient changed."
+				break
+			end
+			if not ambulance or not malice.exists(ambulance) then
+				failure_reason = "Transfer cancelled because the EMS ambulance is no longer available."
+				break
+			end
+			if malice.where():distance(malice.where(ambulance)) > 12.0 then
+				failure_reason = "Transfer paused because the EMS supervisor moved away from the ambulance."
+				break
+			end
+			local current_speed = game.GET_ENTITY_SPEED(ambulance)
+			if current_speed and current_speed > 1.0 then
+				failure_reason = "Transfer cancelled because the ambulance started moving."
+				break
+			end
 			if not game.IS_PED_IN_ANY_VEHICLE(patient, false, false, false)
 				and distance(patient) <= 12.0 then
 				transferred = true
@@ -1131,8 +1148,8 @@ local function complete_hospital_handoff()
 		if not transferred then
 			release_hospital_bed(patient)
 			hospital_transfer_busy = false
-			patient_row:set("Patient transfer failed | still in ambulance or out of range")
-			return malice.notify("Hospital transfer failed. Patient must exit the ambulance and remain within 12 metres. Reposition and retry.")
+			patient_row:set("Patient transfer failed | " .. failure_reason)
+			return malice.notify("Hospital transfer failed: %s Reposition and retry.", failure_reason)
 		end
 		local record = patient_records[patient] or {}
 		record.condition = "HANDOFF COMPLETE"
