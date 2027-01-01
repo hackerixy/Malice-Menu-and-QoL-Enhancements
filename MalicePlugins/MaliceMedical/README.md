@@ -12,7 +12,10 @@ A standalone EMS job plugin for Malice Menu, written for the Malice Lua 5.4 plug
 - Dispatch offers based on nearby NPCs with reduced health.
 - Accept / decline dispatch using D-pad right / left.
 - GPS objective marker for an accepted call.
-- Patient examination using the documented entity health natives.
+- Patient examination using documented entity health natives.
+- Timed field-treatment procedure with proximity / movement cancellation and a health-restoration effect.
+- Timed CPR / resuscitation workflow using the SDK-documented `REVIVE_INJURED_PED` and `SET_ENTITY_HEALTH` natives, with a post-procedure revival check.
+- Patient-care status feedback and saved patient-care counts.
 - Saved career counters and patient examination summary.
 - Cleanup of markers, HUD and controller capture on plugin unload.
 
@@ -38,4 +41,4 @@ The SDK's own `MalicePlugins/sdk/tools/send.py` can also be used to send a singl
 
 ## Compatibility and safety
 
-This plugin is built against the SDK included in this repository. It has not yet been run on a PS5 or validated against a live GTA VI game session. Native treatment effects, CPR animations, stretcher handling, ambulance AI, hospital admission and actual voice communications remain subsequent implementation and in-game validation tasks. Do not interpret the examination's health ratio as a complete medical diagnosis.
+This plugin is built against the SDK included in this repository. It has not yet been run on a PS5 or validated against a live GTA VI game session. The new treatment and CPR procedures use documented game natives but still require PS5 in-game verification. The generated SDK task library does not expose `TASK_PLAY_ANIM`, so no CPR animation is claimed or faked. Stretcher handling, ambulance AI, hospital admission and actual voice communications remain subsequent implementation tasks. Do not interpret the examination's health ratio as a complete medical diagnosis.
