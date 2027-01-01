@@ -576,6 +576,10 @@ local function begin_patient_care(kind)
 	if not target then return malice.notify("No patient close enough for treatment.") end
 	if distance(target) > 3.0 then return malice.notify("Move within 3 metres of the patient.") end
 
+	if kind == "Simulated injection" then
+		local hp, max_hp = health_of(target)
+		if not hp or hp / max_hp <= 0.5 then return malice.notify("Emergency patient: stabilize and arrange transport instead.") end
+	end
 	local fatal = game.IS_ENTITY_DEAD(target) or game.IS_PED_FATALLY_INJURED(target)
 		or game.IS_PED_DEAD_OR_DYING(target, false)
 	if kind == "CPR" and not fatal then
@@ -1342,6 +1346,7 @@ local function ems_build_pages()
 		ems_action("Examine own health", examine_self),
 		ems_action("Field treatment / control bleeding", function() begin_patient_care("Field treatment") end),
 		ems_action("CPR / resuscitation", function() begin_patient_care("CPR") end),
+		ems_action("Routine care / simulated injection", function() begin_patient_care("Simulated injection") end),
 		ems_action("Supplies / unlocked capacity", function() local tm, cm = supply_capacity(); malice.notify("Trauma kits: %d/%d | CPR kits: %d/%d | Rank: %s", career.trauma_kits, tm, career.cpr_kits, cm, career_rank().name) end,
 			function() local tm, cm = supply_capacity(); return ("%d/%d trauma | %d/%d CPR"):format(career.trauma_kits, tm, career.cpr_kits, cm) end),
 		ems_action("Resupply equipment at hospital", resupply_equipment),
