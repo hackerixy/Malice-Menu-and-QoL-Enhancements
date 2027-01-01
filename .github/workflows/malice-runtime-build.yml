@@ -24,13 +24,16 @@ jobs:
         run: |
           wget -qO- https://apt.llvm.org/llvm.sh | sudo bash -s -- 22
           sudo apt-get update
-          sudo apt-get install -y clang-22 lld-22 lua5.4 zip
+          sudo apt-get install -y clang-22 lld-22 lua5.4 zip espeak ffmpeg
 
       - name: Build plugin host runtime
         run: make -C MalicePlugins CLANG=clang-22 LD=ld.lld-22
 
       - name: Validate Malice Medical Lua
         run: luac5.4 -p MalicePlugins/MaliceMedical/main.lua
+
+      - name: Generate EMS radio voice clips
+        run: bash MalicePlugins/MaliceMedical/build_audio.sh MalicePlugins/MaliceMedical/audio
 
       - name: Package Malice Medical plugin
         run: |
