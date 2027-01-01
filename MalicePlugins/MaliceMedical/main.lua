@@ -203,6 +203,8 @@ local function close_shift()
 	on_duty = false
 	transmitting = false
 	hospital_transfer_busy = false
+	hospital_treatment_busy = false
+	hospital_assessment_busy = false
 	offer = nil
 	set_status(6)
 	remove_incident()
@@ -531,6 +533,7 @@ local function release_hospital_bed(patient)
 end
 
 local function complete_hospital_handoff()
+	if not on_duty then return malice.notify("Go on duty first.") end
 	if hospital_transfer_busy then return malice.notify("Patient transfer is already in progress.") end
 	if hospital_patient and alive(hospital_patient) then
 		return malice.notify("The current ED bed is occupied. Complete treatment and discharge before admitting another patient.")
@@ -611,6 +614,7 @@ local function complete_hospital_handoff()
 end
 
 local function begin_hospital_treatment()
+	if not on_duty then return malice.notify("Go on duty first.") end
 	if hospital_treatment_busy then return malice.notify("Hospital treatment is already in progress.") end
 	local patient = hospital_patient
 	if not alive(patient) then return malice.notify("There is no living admitted patient.") end
@@ -628,7 +632,7 @@ local function begin_hospital_treatment()
 	malice.run(function()
 		for elapsed = 1, 10 do
 			malice.wait(1)
-			if not alive(patient) or hospital_patient ~= patient or distance(patient) > 14.0
+			if not on_duty or not alive(patient) or hospital_patient ~= patient or distance(patient) > 14.0
 				or malice.where():distance(start) > 2.0 then
 				hospital_treatment_busy = false
 				if hospital_patient_row then hospital_patient_row:set("Hospital treatment cancelled") end
@@ -667,6 +671,7 @@ end
 
 -- Discharge requires a separate reassessment after hospital treatment.
 local function begin_discharge_assessment()
+	if not on_duty then return malice.notify("Go on duty first.") end
 	if hospital_assessment_busy then return malice.notify("A discharge assessment is already in progress.") end
 	if hospital_treatment_busy then return malice.notify("Wait for hospital treatment to finish first.") end
 	local patient = hospital_patient
@@ -722,6 +727,7 @@ local function begin_discharge_assessment()
 end
 
 local function discharge_hospital_patient()
+	if not on_duty then return malice.notify("Go on duty first.") end
 	local patient = hospital_patient
 	if hospital_treatment_busy or hospital_assessment_busy then return malice.notify("Wait for the current hospital procedure to finish.") end
 	if not alive(patient) then return malice.notify("No living admitted patient is ready for discharge.") end
