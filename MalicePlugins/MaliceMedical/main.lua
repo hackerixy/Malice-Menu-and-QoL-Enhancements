@@ -23,6 +23,8 @@ local career = {
 	examinations = math.max(0, math.tointeger(saved.examinations) or 0),
 	patients = math.max(0, math.tointeger(saved.patients) or 0),
 	handoffs = math.max(0, math.tointeger(saved.handoffs) or 0),
+	admissions = math.max(0, math.tointeger(saved.admissions) or 0),
+	discharges = math.max(0, math.tointeger(saved.discharges) or 0),
 	trauma_kits = math.max(0, math.tointeger(saved.trauma_kits) or 6),
 	cpr_kits = math.max(0, math.tointeger(saved.cpr_kits) or 3),
 }
@@ -43,11 +45,13 @@ local on_duty = false
 local radio_enabled = true
 local transmitting = false
 local incident, offer
+local hospital_patient
+local hospital_treatment_busy = false
 local ambulance, ambulance_mark
 local hospital_mark, hospital_destination
 local remove_ambulance
 local set_status
-local hospital_sites_row
+local hospital_sites_row, hospital_patient_row
 local patient_records = {}
 local care_busy = false
 local last_exam = "No patient examined"
@@ -62,6 +66,7 @@ local function persist()
 		shifts = career.shifts, calls = career.calls,
 		examinations = career.examinations, patients = career.patients,
 		handoffs = career.handoffs,
+		admissions = career.admissions, discharges = career.discharges,
  		trauma_kits = career.trauma_kits, cpr_kits = career.cpr_kits,
 		hospital_interiors = hospital_interiors,
 		role = role_index, channel = channel_index, unit = unit_number,
@@ -519,8 +524,12 @@ local function complete_hospital_handoff()
 	record.bleeding = false
 	record.bleed_next_tick = nil
 	record.handed_off_at = malice.now()
+	record.hospital_stage = "ADMITTED"
+	record.hospital_treatment_complete = false
 	patient_records[patient] = record
+	hospital_patient = patient
 	career.handoffs = career.handoffs + 1
+	career.admissions = career.admissions + 1
 	career.trauma_kits = math.min(6, career.trauma_kits + 2)
 	career.cpr_kits = math.min(3, career.cpr_kits + 1)
 	persist()
@@ -528,9 +537,88 @@ local function complete_hospital_handoff()
 	if hospital_mark then hospital_mark:remove() hospital_mark = nil end
 	hospital_destination = nil
 	set_status(5)
-	patient_row:set("Hospital handoff complete")
-	malice.send("malice-medical:handoff", ("EMS-%02d"):format(unit_number), patient, "complete")
-	malice.notify("EMS: patient handed off at the selected GPS destination. Unit status: At hospital.")
+	patient_row:set("Hospital admission in progress")
+	if hospital_patient_row then hospital_patient_row:set("Admitted | Awaiting hospital treatment") end
+	malice.send("malice-medical:handoff", ("EMS-%02d"):format(unit_number), patient, "admitted")
+	malice.notify("EMS: patient admitted at registered hospital interior. Complete hospital treatment before discharge.")
+end
+
+
+local function begin_hospital_treatment()
+	if hospital_treatment_busy then return malice.notify("Hospital treatment is already in progress.") end
+	local patient = hospital_patient
+	if not alive(patient) then return malice.notify("There is no living admitted patient.") end
+	local interior_id = current_interior_id()
+	if interior_id <= 0 or not hospital_seen[interior_id] then
+		return malice.notify("Hospital treatment is only available inside a registered hospital interior.")
+	end
+	if distance(patient) > 12.0 then return malice.notify("Bring the admitted patient within 12 metres.") end
+	local record = patient_records[patient] or {}
+	if record.hospital_treatment_complete then return malice.notify("Hospital treatment is already complete. Discharge is available.") end
+	hospital_treatment_busy = true
+	if hospital_patient_row then hospital_patient_row:set("Hospital treatment in progress | 10 sec") end
+	local start = malice.where()
+	malice.notify("Hospital treatment started. Remain with the patient.")
+	malice.run(function()
+		for elapsed = 1, 10 do
+			malice.wait(1)
+			if not alive(patient) or hospital_patient ~= patient or distance(patient) > 14.0
+				or malice.where():distance(start) > 2.0 then
+				hospital_treatment_busy = false
+				if hospital_patient_row then hospital_patient_row:set("Hospital treatment cancelled") end
+				return malice.notify("Hospital treatment cancelled: stay near the admitted patient.")
+			end
+		end
+		local hp, max_hp = health_of(patient)
+		if not hp then
+			hospital_treatment_busy = false
+			return malice.notify("Hospital treatment failed: patient health unavailable.")
+		end
+		local restored = math.min(max_hp, hp + math.max(30, math.floor(max_hp * 0.50)))
+		game.SET_ENTITY_HEALTH(patient, restored, malice.me(), false, false)
+		local actual = health_of(patient)
+		if actual and actual > hp then
+			record = patient_records[patient] or {}
+			record.condition = "HOSPITAL TREATED"
+			record.hospital_stage = "READY FOR DISCHARGE"
+			record.hospital_treatment_complete = true
+			record.bleeding = false
+			record.bleed_next_tick = nil
+			record.injury = "Hospital treatment completed; discharge assessment required"
+			record.last_hospital_treatment = malice.now()
+			patient_records[patient] = record
+			persist()
+			if hospital_patient_row then hospital_patient_row:set(("Treated | HP %d/%d | Ready for discharge"):format(actual, max_hp)) end
+			malice.notify("Hospital treatment complete. Patient health %d/%d. Discharge assessment is now available.", actual, max_hp)
+		else
+			if hospital_patient_row then hospital_patient_row:set("Treatment applied no health change") end
+			malice.notify("Hospital treatment could not change patient health.")
+		end
+		hospital_treatment_busy = false
+	end)
+end
+
+local function discharge_hospital_patient()
+	local patient = hospital_patient
+	if not alive(patient) then return malice.notify("No living admitted patient is ready for discharge.") end
+	local interior_id = current_interior_id()
+	if interior_id <= 0 or not hospital_seen[interior_id] then
+		return malice.notify("Discharge is only available inside a registered hospital interior.")
+	end
+	local record = patient_records[patient] or {}
+	if not record.hospital_treatment_complete then return malice.notify("Complete hospital treatment before discharge.") end
+	if distance(patient) > 12.0 then return malice.notify("Bring the patient within 12 metres for discharge assessment.") end
+	record.hospital_stage = "DISCHARGED"
+	record.discharged_at = malice.now()
+	patient_records[patient] = record
+	career.discharges = career.discharges + 1
+	persist()
+	malice.send("malice-medical:discharge", ("EMS-%02d"):format(unit_number), patient, "discharged")
+	hospital_patient = nil
+	if hospital_patient_row then hospital_patient_row:set("No admitted patient") end
+	patient_row:set("Hospital discharge complete")
+	set_status(1)
+	malice.notify("Hospital discharge completed. EMS patient-care record closed.")
 end
 
 local function close_call()
@@ -575,6 +663,9 @@ menu.button("Register current hospital interior", register_current_hospital_inte
 menu.button("Unregister current interior", unregister_current_hospital_interior)
 hospital_sites_row = menu.info("Hospital registry", "Registered hospital interiors: " .. #hospital_interiors)
 menu.button("Complete hospital patient handoff", complete_hospital_handoff)
+hospital_patient_row = menu.info("Hospital patient", hospital_patient and "Admitted" or "No admitted patient")
+menu.button("Begin hospital treatment", begin_hospital_treatment)
+menu.button("Discharge treated patient", discharge_hospital_patient)
 ambulance_row = menu.info("EMS vehicle", "No EMS vehicle deployed")
 menu.button("Return / remove EMS ambulance", remove_ambulance)
 menu.button("Examine nearest patient", examine_patient)
@@ -674,6 +765,10 @@ malice.every(1, function()
 			end
 		end
 	end
+	if hospital_patient and not alive(hospital_patient) then
+		hospital_patient = nil
+		if hospital_patient_row then hospital_patient_row:set("Admitted patient unavailable") end
+	end
 	if incident and not alive(incident.ped) then
 		remove_incident()
 		if hospital_mark then hospital_mark:remove() hospital_mark = nil end
@@ -683,6 +778,7 @@ malice.every(1, function()
 	end
 	stats_row:set(("Shifts %d | Calls %d | Patients %d | Exams %d | Handoffs %d"):format(
 		career.shifts, career.calls, career.patients, career.examinations, career.handoffs))
+	stats_row:set(("Admissions %d | Discharges %d"):format(career.admissions, career.discharges))
 	supplies_row:set(("Trauma kits: %d | CPR kits: %d"):format(career.trauma_kits, career.cpr_kits))
 end)
 
@@ -690,6 +786,8 @@ malice.on("unload", function()
 	on_duty = false
 	transmitting = false
 	care_busy = false
+	hospital_treatment_busy = false
+	hospital_patient = nil
 	offer = nil
 	remove_incident()
 	remove_ambulance()
