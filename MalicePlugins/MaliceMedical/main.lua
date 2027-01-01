@@ -298,6 +298,39 @@ local function load_patient()
 	malice.notify("No rear passenger seat is free. Clear a seat before loading.")
 end
 
+local function stage_crew_at_patient()
+	if not on_duty then return malice.notify("Go on duty first.") end
+	local target = incident and incident.ped
+	if not alive(target) then return malice.notify("No active living patient to respond to.") end
+	local sent = 0
+	for _, member in ipairs(crew) do
+		if alive(member) then
+			sent = sent + 1
+			malice.run(function()
+				if game.IS_PED_IN_ANY_VEHICLE(member, false, false, false) then
+					game.TASK_LEAVE_ANY_VEHICLE(member, 0, 0)
+					malice.wait_until(function()
+						return not alive(member) or not game.IS_PED_IN_ANY_VEHICLE(member, false, false, false)
+					end, 8)
+				end
+				if not alive(member) or not alive(target) then return end
+				game.TASK_GO_TO_ENTITY(member, target, -1, 1.5, 1.0)
+				local arrived = malice.wait_until(function()
+					return not alive(member) or not alive(target)
+						or malice.where(member):distance(malice.where(target)) <= 2.0
+				end, 25)
+				if arrived and alive(member) and alive(target) then
+					game.TASK_STAND_STILL(member, 15000)
+				end
+			end)
+		end
+	end
+	if sent == 0 then
+		return malice.notify("No active EMS crew. Deploy an ambulance first.")
+	end
+	malice.notify("EMS crew responding to the active patient. Field treatment remains under your control.")
+end
+
 local function remove_incident()
 	if incident and incident.mark then incident.mark:remove() end
 	incident = nil
@@ -1439,6 +1472,7 @@ local function ems_build_pages()
 			end
 			malice.notify("Crew instructed to follow.")
 		end),
+		ems_action("Crew respond to active patient", stage_crew_at_patient),
 		ems_action("Cycle ambulance lights / siren", cycle_siren, function() return ({"OFF", "LIGHTS", "LIGHTS + SIREN"})[siren_mode + 1] end),
 		ems_action("Route to nearest registered hospital", function() if not nearest_hospital_route() then malice.notify("Load patient and register a hospital first.") end end),
 		ems_action("Set hospital route from GPS waypoint", set_hospital_destination),
