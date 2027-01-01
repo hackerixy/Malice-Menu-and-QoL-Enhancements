@@ -195,6 +195,7 @@ int plugin_object_made(uint64_t out[2])
 	s_object_owner = 0;
 	return result;
 }
+bool plugin_object_delete(const uint64_t id[2]);
 void plugin_object_cancel(void)
 {
 	PluginObject* s = &s_plugin_object;
