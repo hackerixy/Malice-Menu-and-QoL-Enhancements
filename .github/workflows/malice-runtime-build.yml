@@ -4,6 +4,8 @@ on:
   push:
     branches: [malice-medical]
     paths:
+      - "MaliceMenu/src/**"
+      - "MaliceMenu/Makefile"
       - "MalicePlugins/src/**"
       - "MalicePlugins/MaliceMedical/**"
       - "MalicePlugins/Makefile"
@@ -29,6 +31,9 @@ jobs:
       - name: Build plugin host runtime
         run: make -C MalicePlugins CLANG=clang-22 LD=ld.lld-22
 
+      - name: Build Malice Menu runtime
+        run: make -C MaliceMenu CLANG=clang-22 LD=ld.lld-22
+
       - name: Validate Malice Medical Lua
         run: luac5.4 -p MalicePlugins/MaliceMedical/main.lua
 
@@ -42,6 +47,7 @@ jobs:
         with:
           name: MaliceMedical-ObjectRuntime
           path: |
+            MaliceMenu/MaliceMenu.elf
             MalicePlugins/plugins.elf
             MaliceMedical-Full.zip
           if-no-files-found: error
