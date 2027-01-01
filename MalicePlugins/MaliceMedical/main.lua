@@ -2464,7 +2464,7 @@ malice.on("button", function(name)
 		end
 		return
 	end
-	if name == "cross" and on_duty and not ems_ui_open and not radio_prompt_open then
+	if name == "cross" and on_duty and not ems_ui_open and not radio_prompt_open and not call_screen_open then
 		local target = aimed_injured_patient()
 		if target then
 			open_patient_interaction(target)
