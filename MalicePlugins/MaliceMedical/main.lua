@@ -584,6 +584,7 @@ local function deploy_backup_medics()
 		end
 		malice.notify(added > 0 and ("Backup medical team deployed: %d additional medic(s)."):format(added)
 			or "Backup team could not be spawned. Check available ped models and plugin log.")
+		if added > 0 then play_voice_clip("backup.wav") end
 	end)
 end
 
@@ -675,6 +676,9 @@ local function broadcast_radio(message)
 	malice.send("malice-medical:radio", channel, unit, message)
 	radio_log(("TX %s | %s"):format(channel, message))
 	malice.notify("EMS radio [%s]: %s", channel, message)
+	if tostring(message):find("Patient critical", 1, true) then
+		play_voice_clip("critical.wav")
+	end
 end
 
 set_status = function(index)
