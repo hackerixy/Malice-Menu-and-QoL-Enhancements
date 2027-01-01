@@ -13,7 +13,7 @@
 ## Technical phases
 1. **Foundation (current):** dedicated plugin menu, duty toggle, roles, status, radio channel selector, local PTT indicator, nearby injured-NPC dispatch offers, GPS call marker and basic patient examination.
 2. **Patient simulation (in progress):** timed field treatment and CPR/resuscitation workflows now call documented health/revival natives; health-based trauma triage and active-call simulated bleeding/deterioration with field bleed control are implemented. Remaining: richer injury profiles, defibrillation and validated native animations/effects.
-3. **Ambulance operations:** vehicle selection/spawn, patient loading, transport missions, arrival and handoff.
+3. **Ambulance operations (in progress):** EMS ambulance deployment, vehicle marker, passenger-seat patient loading and transport status are implemented. Remaining: vehicle selection, safe stretcher animations, hospital destination detection, arrival and patient handoff.
 4. **Hospital loop:** hospital detection/locations, admission, bed state, treatment, discharge and records.
 5. **Communications depth:** dispatch queue, unit-to-dispatch text traffic, inter-plugin events, call logs, audio callouts and channel permissions.
 6. **Validation and packaging:** Lua syntax checks, SDK API audit, PS5 runtime tests, memory/cleanup tests, install ZIP and release notes.
