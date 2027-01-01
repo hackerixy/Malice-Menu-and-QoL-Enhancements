@@ -14,6 +14,8 @@ A standalone EMS job plugin for Malice Menu, written for the Malice Lua 5.4 plug
 - EMS ambulance deployment, map marker, patient loading into an available passenger seat and transport status.
 - GPS waypoint routing with a 30-metre arrival check.
 - Hospital interior allowlist: register a hospital interior while physically inside it; patient handoff is rejected unless the player is currently inside a registered interior.
+- Single-patient hospital admission state, timed hospital health-restoration treatment and a discharge gate requiring completed treatment and a registered hospital interior.
+- Saved handoff, admission and discharge counters; local discharge event for other plugins.
 - Saved hospital interior IDs, with register/unregister controls and a live registry count.
 - Consumable trauma and CPR kits; successful procedures consume supplies, and completed handoffs restock a limited amount.
 - Accept / decline dispatch using D-pad right / left.
@@ -31,7 +33,7 @@ A standalone EMS job plugin for Malice Menu, written for the Malice Lua 5.4 plug
 
 The SDK documents `GET_INTERIOR_FROM_ENTITY`, so the plugin can verify that the player is currently inside an interior whose ID has been registered. To register one, enter a confirmed hospital interior while on duty and select **Register current hospital interior**. Use **Unregister current interior** to remove the current interior from the allowlist.
 
-This is an explicit user-maintained allowlist, not automatic recognition of hospital buildings. Do not register ordinary apartments, shops or other interiors. The plugin still checks the player's GPS waypoint arrival radius and that the assigned patient remains inside the deployed EMS ambulance. GTA VI hospital interior IDs and the complete handoff sequence still require in-game validation.
+This is an explicit user-maintained allowlist, not automatic recognition of hospital buildings. Do not register ordinary apartments, shops or other interiors. The plugin checks the GPS waypoint arrival radius and that the assigned patient remains inside the deployed EMS ambulance at handoff. The hospital loop tracks one admitted patient, applies a timed health-restoration effect, then permits discharge. It does not simulate beds, surgery or advanced care. GTA VI hospital interior IDs and patient transfer behavior still require in-game validation.
 
 ## Radio capability boundary
 
@@ -55,4 +57,4 @@ The SDK's own `MalicePlugins/sdk/tools/send.py` can also be used to send a singl
 
 ## Compatibility and safety
 
-This plugin is built against the SDK included in this repository. It has not yet been run on a PS5 or validated against a live GTA VI game session. Treatment and CPR procedures use documented game natives but still require PS5 in-game verification. The generated SDK task library does not expose `TASK_PLAY_ANIM`, so no CPR animation is claimed or faked. Hospital verification is only as trustworthy as the manually registered interior allowlist; it is not automatic hospital-name/building recognition. Supply restocking is tied to a successful registered-interior handoff. Stretcher handling, ambulance AI, admission/bed management, hospital treatment/discharge and actual voice communications remain subsequent implementation tasks. Bleeding and injury labels are gameplay simulation inferred from the NPC health ratio, not anatomical diagnosis or real medical assessment. Bleeding simulation is only applied to an accepted active dispatch after patient examination. Do not interpret these labels as a complete medical diagnosis.
+This plugin is built against the SDK included in this repository. It has not yet been run on a PS5 or validated against a live GTA VI game session. Treatment and CPR procedures use documented game natives but still require PS5 in-game verification. The generated SDK task library does not expose `TASK_PLAY_ANIM`, so no CPR animation is claimed or faked. Hospital verification is only as trustworthy as the manually registered interior allowlist; it is not automatic hospital-name/building recognition. Supply restocking is tied to a successful registered-interior handoff. Stretcher handling, safe transfer animations, ambulance AI, multi-bed admission, advanced hospital care and actual voice communications remain subsequent implementation tasks. Bleeding and injury labels are gameplay simulation inferred from the NPC health ratio, not anatomical diagnosis or real medical assessment. Bleeding simulation is only applied to an accepted active dispatch after patient examination. Do not interpret these labels as a complete medical diagnosis.
