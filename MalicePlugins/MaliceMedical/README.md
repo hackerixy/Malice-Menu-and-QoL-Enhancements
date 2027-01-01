@@ -17,6 +17,7 @@ A standalone EMS job plugin for Malice Menu, written for the Malice Lua 5.4 plug
 - Accept / decline dispatch using D-pad right / left.
 - GPS objective marker for an accepted call.
 - Patient examination with severity triage, suspected-trauma classification and a health-based bleeding-risk indicator.
+- Player self-examination with current health status.
 - Active-call bleeding simulation: untreated high-risk patients gradually deteriorate; field treatment controls the simulated bleed and restores health.
 - Timed field-treatment procedure with proximity / movement cancellation and a health-restoration effect.
 - Timed CPR / resuscitation workflow using the SDK-documented `REVIVE_INJURED_PED` and `SET_ENTITY_HEALTH` natives, with a post-procedure revival check.
