@@ -503,6 +503,24 @@ local function examine_patient()
 	if not alive(target) then return malice.notify("No patient close enough to examine.") end
 	record_field_assessment(target)
 end
+local function secondary_survey()
+  if not on_duty then return malice.notify("Go on duty first.") end
+  local target = incident and incident.ped or last_examined_patient
+  if not alive(target) or distance(target) > 8 then return malice.notify("Move within 8 metres of the patient.") end
+  local record = patient_records[target]
+  if not record or not record.last_field_assessment then return malice.notify("Complete a primary survey first.") end
+  local hp, max_hp = health_of(target)
+  if not hp then return malice.notify("Patient health unavailable.") end
+  local primary = record.last_field_assessment
+  local snapshot = {at = malice.now(), health = hp, maximum = max_hp,
+    change = hp - primary.health, condition = primary.condition,
+    bleeding = record.bleeding == true, injury = record.injury or "Unclassified"}
+  record.secondary_surveys = record.secondary_surveys or {}
+  table.insert(record.secondary_surveys, 1, snapshot)
+  while #record.secondary_surveys > 10 do table.remove(record.secondary_surveys) end
+  record.last_secondary_survey = snapshot
+  malice.notify("SECONDARY SURVEY | %s | HP %d/%d | Change %+d | %s", snapshot.injury, hp, max_hp, snapshot.change, snapshot.bleeding and "BLEED FLAG" or "NO BLEED FLAG")
+end
 local function show_field_assessment(delta)
 	local target = incident and incident.ped or last_examined_patient
 	if not alive(target) then return malice.notify("No active patient chart.") end
@@ -1314,6 +1332,7 @@ local function ems_build_pages()
 	}
 	field.entries = {
 		ems_action("Primary survey / record vitals snapshot", examine_patient),
+		ems_action("Secondary survey / compare vitals", secondary_survey),
 		ems_action("Previous field assessment", function() show_field_assessment(1) end),
 		ems_action("Next field assessment", function() show_field_assessment(-1) end),
 		ems_action("Examine own health", examine_self),
