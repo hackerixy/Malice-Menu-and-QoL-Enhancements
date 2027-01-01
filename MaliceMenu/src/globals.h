@@ -479,7 +479,7 @@ void plugins_tick(void);
 bool plugins_busy(void);
 int people_near(int cars, float range, uint64_t (*out)[2], int most); /* hook_self.inc */
 /* what plugins put into the world (hook_things.inc), one at a time */
-int thing_make(int car, uint64_t model, const float at[3], float heading);
+int thing_make(int kind, uint64_t model, const float at[3], float heading);
 int thing_made(uint64_t out[2]);
 void thing_cancel(void);
 bool thing_delete(const uint64_t id[2]);
