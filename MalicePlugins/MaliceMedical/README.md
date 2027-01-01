@@ -10,7 +10,7 @@ A standalone EMS job plugin for Malice Menu, written for the Malice Lua 5.4 plug
 - Unit status and radio channel selection.
 - Canned radio transmissions, inbound radio log and inter-plugin unit/dispatch/patient/handoff events for other local Malice plugins.
 - EMS radio HUD with L1 push-to-talk state indicator and local confirmation tones.
-- Dispatch offers based on nearby NPCs with reduced health.
+- Dispatch offers based on nearby NPCs with reduced health, prioritized by severity and distance.
 - EMS ambulance deployment, map marker, patient loading into an available passenger seat and transport status.
 - Hospital route using the player's GPS waypoint, arrival-radius check and patient handoff tracking.
 - Consumable trauma and CPR kits; successful procedures consume supplies, and completed handoffs restock a limited amount.
