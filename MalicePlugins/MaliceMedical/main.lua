@@ -357,6 +357,7 @@ local function request_call()
 	local priority = ratio <= 0.25 and "PRIORITY 1 - CRITICAL"
 		or ratio <= 0.50 and "PRIORITY 2 - URGENT"
 		or ratio <= 0.75 and "PRIORITY 3 - ROUTINE" or "PRIORITY 4 - LOW"
+	local complaints = {"Traffic accident", "Fall injury", "Sick civilian", "Medical distress"}
 	local candidates = {}
 	for _, candidate in ipairs(nearby) do
 		if #candidates >= 5 then break end
@@ -364,10 +365,9 @@ local function request_call()
 		local candidate_priority = ratio <= 0.25 and "PRIORITY 1 - CRITICAL"
 			or ratio <= 0.50 and "PRIORITY 2 - URGENT"
 			or ratio <= 0.75 and "PRIORITY 3 - ROUTINE" or "PRIORITY 4 - LOW"
-		candidates[#candidates + 1] = {ped = candidate.ped, hp = candidate.hp, max = candidate.max, priority = candidate_priority}
+		candidates[#candidates + 1] = {ped = candidate.ped, hp = candidate.hp, max = candidate.max, priority = candidate_priority, complaint = complaints[math.random(#complaints)]}
 	end
-	local complaints = {"Traffic accident", "Fall injury", "Sick civilian", "Medical distress"}
-	local complaint = complaints[math.random(#complaints)]
+	local complaint = candidates[1].complaint
 	offer = {ped = p, hp = hp, max = max_hp, priority = priority, complaint = complaint, candidates = candidates, selected = 1, expires = malice.now() + 35}
 	malice.notify("Dispatch: %s | %s", complaint, priority)
 	local street = malice.street(malice.where(p)) or "Unknown location"
@@ -387,8 +387,9 @@ local function cycle_dispatch_offer(delta)
 		local candidate = offer.candidates[offer.selected]
 		if alive(candidate.ped) then
 			offer.ped, offer.hp, offer.max, offer.priority = candidate.ped, candidate.hp, candidate.max, candidate.priority
+			offer.complaint = candidate.complaint
 			local street = malice.street(malice.where(candidate.ped)) or "Unknown location"
-			return malice.notify("CALL %d/%d | %s | %s", offer.selected, #offer.candidates, candidate.priority, street)
+			return malice.notify("CALL %d/%d | %s | %s | %s", offer.selected, #offer.candidates, candidate.complaint, candidate.priority, street)
 		end
 	end
 	offer = nil
