@@ -284,6 +284,7 @@ remove_ambulance = function()
 	remove_stretcher()
 	for _, member in ipairs(crew) do if malice.exists(member) then malice.delete(member) end end
 	crew = {}
+	crew.follow_modes = {}
 	siren_mode = 0
 	if ambulance_mark then ambulance_mark:remove() ambulance_mark = nil end
 	if ambulance and malice.exists(ambulance) then malice.delete(ambulance) end
@@ -310,19 +311,11 @@ local function deploy_ambulance()
 			end
 			if ok and member then
 				crew[#crew + 1] = member
-				-- Keep the driver and front passenger seats available to the player.
-				local seats = game.GET_VEHICLE_MODEL_NUMBER_OF_SEATS(game.GET_ENTITY_MODEL(vehicle)) or 0
-				local seated = false
-				for seat = 1, seats - 2 do
-					if game.IS_VEHICLE_SEAT_FREE(vehicle, seat) then
-						game.SET_PED_INTO_VEHICLE(member, vehicle, seat)
-						seated = true
-						break
-					end
-				end
-				if not seated then
-					game.TASK_GO_TO_ENTITY(member, malice.me(), -1, 2.5, 1.0)
-				end
+				pcall(game.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, member, true)
+				pcall(game.SET_PED_KEEP_TASK, member, true)
+				local offset = i == 1 and vec(1.15, -1.8, 0) or vec(-1.15, -2.6, 0)
+				game.TASK_FOLLOW_TO_OFFSET_OF_ENTITY(member, malice.me(), offset, 2.0, -1, 2.0, true, false, false, false, false)
+				crew.follow_modes[member] = "follow"
 			end
 		end
 		ambulance_mark = malice.mark(vehicle, {style = "personal_vehicle", icon = "van"})
@@ -330,6 +323,53 @@ local function deploy_ambulance()
 		malice.notify("EMS ambulance deployed nearby. Enter it and return to the patient.")
 	end)
 end
+
+-- Keep the nurse and doctor with the player while on duty. They board the EMS
+-- ambulance when the player enters it, and return to a walking escort on foot.
+-- Active on-scene assignments are left alone so patient-care orders are not
+-- overwritten by the follow controller.
+malice.every(1.5, function()
+	if not on_duty or #crew == 0 then return end
+	local player = malice.me()
+	local player_in_ambulance = ambulance and malice.exists(ambulance)
+		and game.IS_PED_IN_VEHICLE(player, ambulance, false, false, false)
+	local transporting = incident and incident.stage == "Transporting"
+	local at_scene = incident and incident.stage == "On scene"
+	for index, member in ipairs(crew) do
+		if alive(member) then
+			local mode = crew.follow_modes[member]
+			if at_scene then
+				crew.follow_modes[member] = "scene"
+			elseif player_in_ambulance or transporting then
+				if ambulance and malice.exists(ambulance)
+					and game.IS_PED_IN_VEHICLE(member, ambulance, false, false, false) then
+					crew.follow_modes[member] = "ride"
+				elseif game.IS_PED_IN_ANY_VEHICLE(member, false, false, false) then
+					if mode ~= "leaving" then
+						game.TASK_LEAVE_ANY_VEHICLE(member, 0, 0)
+						crew.follow_modes[member] = "leaving"
+					end
+				elseif ambulance and malice.exists(ambulance) and mode ~= "entering" then
+					game.TASK_ENTER_VEHICLE(member, ambulance, -1, index, 2.0, 1)
+					crew.follow_modes[member] = "entering"
+				end
+			else
+				if game.IS_PED_IN_ANY_VEHICLE(member, false, false, false) then
+					if mode ~= "leaving" then
+						game.TASK_LEAVE_ANY_VEHICLE(member, 0, 0)
+						crew.follow_modes[member] = "leaving"
+					end
+				elseif mode ~= "follow" then
+					local offset = index == 1 and vec(1.15, -1.8, 0) or vec(-1.15, -2.6, 0)
+					game.TASK_FOLLOW_TO_OFFSET_OF_ENTITY(member, player, offset, 2.0, -1, 2.0, true, false, false, false, false)
+					crew.follow_modes[member] = "follow"
+				end
+			end
+		else
+			crew.follow_modes[member] = nil
+		end
+	end
+end)
 
 
 local function stage_crew_at_stretcher()
