@@ -46,16 +46,15 @@ local radio_enabled = true
 local transmitting = false
 local incident, offer
 local hospital_patient
-local hospital_patient
 local hospital_patient_bed
 local hospital_beds = {false, false, false}
 local hospital_treatment_busy = false
+local hospital_assessment_busy = false
 local hospital_transfer_busy = false
 local ambulance, ambulance_mark
 local hospital_mark, hospital_destination
 local remove_ambulance
 local set_status
-local hospital_sites_row, hospital_patient_row
 local hospital_sites_row, hospital_patient_row, hospital_beds_row
 local patient_records = {}
 local care_busy = false
@@ -649,6 +648,7 @@ local function begin_hospital_treatment()
 			record.condition = "HOSPITAL TREATED"
 			record.hospital_stage = "READY FOR DISCHARGE"
 			record.hospital_treatment_complete = true
+			record.discharge_assessment_complete = false
 			record.bleeding = false
 			record.bleed_next_tick = nil
 			record.injury = "Hospital treatment completed; discharge assessment required"
@@ -665,8 +665,65 @@ local function begin_hospital_treatment()
 	end)
 end
 
+-- Discharge requires a separate reassessment after hospital treatment.
+local function begin_discharge_assessment()
+	if hospital_assessment_busy then return malice.notify("A discharge assessment is already in progress.") end
+	if hospital_treatment_busy then return malice.notify("Wait for hospital treatment to finish first.") end
+	local patient = hospital_patient
+	if not alive(patient) then return malice.notify("There is no living admitted patient to assess.") end
+	local interior_id = current_interior_id()
+	if interior_id <= 0 or not hospital_seen[interior_id] then
+		return malice.notify("Discharge assessment requires a registered hospital interior.")
+	end
+	if distance(patient) > 12.0 then return malice.notify("Bring the admitted patient within 12 metres.") end
+	local record = patient_records[patient] or {}
+	if not record.hospital_treatment_complete then return malice.notify("Complete hospital treatment before discharge assessment.") end
+	if record.discharge_assessment_complete then return malice.notify("Discharge assessment is already complete.") end
+	hospital_assessment_busy = true
+	if hospital_patient_row then hospital_patient_row:set("Discharge assessment in progress | 8 sec") end
+	local start = malice.where()
+	malice.notify("Discharge assessment started. Remain with the patient.")
+	malice.run(function()
+		for elapsed = 1, 8 do
+			malice.wait(1)
+			if not on_duty or not alive(patient) or hospital_patient ~= patient
+				or distance(patient) > 14.0 or malice.where():distance(start) > 2.0 then
+				hospital_assessment_busy = false
+				if hospital_patient_row then hospital_patient_row:set("Discharge assessment cancelled") end
+				return malice.notify("Discharge assessment cancelled: stay with the admitted patient while on duty.")
+			end
+		end
+		local hp, max_hp = health_of(patient)
+		if not hp or not max_hp then
+			hospital_assessment_busy = false
+			return malice.notify("Assessment failed: patient vitals are unavailable.")
+		end
+		local ratio = hp / max_hp
+		if ratio < 0.60 then
+			record.discharge_assessment_complete = false
+			record.discharge_assessment_at = malice.now()
+			record.discharge_assessment_result = "NOT CLEARED"
+			patient_records[patient] = record
+			hospital_assessment_busy = false
+			if hospital_patient_row then hospital_patient_row:set(("Not cleared | HP %d/%d | Continue care"):format(hp, max_hp)) end
+			return malice.notify("Discharge not cleared: patient health remains below the 60%% gameplay threshold. Continue care and reassess.")
+		end
+		record.discharge_assessment_complete = true
+		record.discharge_assessment_at = malice.now()
+		record.discharge_assessment_result = "CLEARED"
+		record.discharge_assessment_health = hp
+		record.discharge_assessment_max = max_hp
+		patient_records[patient] = record
+		persist()
+		hospital_assessment_busy = false
+		if hospital_patient_row then hospital_patient_row:set(("Assessment cleared | HP %d/%d | Ready for discharge"):format(hp, max_hp)) end
+		malice.notify("Discharge assessment passed. Patient health %d/%d. Discharge is now available.", hp, max_hp)
+	end)
+end
+
 local function discharge_hospital_patient()
 	local patient = hospital_patient
+	if hospital_treatment_busy or hospital_assessment_busy then return malice.notify("Wait for the current hospital procedure to finish.") end
 	if not alive(patient) then return malice.notify("No living admitted patient is ready for discharge.") end
 	local interior_id = current_interior_id()
 	if interior_id <= 0 or not hospital_seen[interior_id] then
@@ -674,7 +731,8 @@ local function discharge_hospital_patient()
 	end
 	local record = patient_records[patient] or {}
 	if not record.hospital_treatment_complete then return malice.notify("Complete hospital treatment before discharge.") end
-	if distance(patient) > 12.0 then return malice.notify("Bring the patient within 12 metres for discharge assessment.") end
+	if not record.discharge_assessment_complete then return malice.notify("Complete and pass the separate discharge assessment first.") end
+	if distance(patient) > 12.0 then return malice.notify("Bring the patient within 12 metres for discharge.") end
 	record.hospital_stage = "DISCHARGED"
 	record.discharged_at = malice.now()
 	patient_records[patient] = record
@@ -734,7 +792,8 @@ menu.button("Complete hospital patient handoff", complete_hospital_handoff)
 hospital_patient_row = menu.info("Hospital patient", hospital_patient and "Admitted" or "No admitted patient")
 hospital_beds_row = menu.info("Emergency department beds", "ED beds: 0/3 occupied | Active patient bed: none")
 menu.button("Begin hospital treatment", begin_hospital_treatment)
-menu.button("Discharge treated patient", discharge_hospital_patient)
+menu.button("Run discharge assessment", begin_discharge_assessment)
+menu.button("Discharge cleared patient", discharge_hospital_patient)
 ambulance_row = menu.info("EMS vehicle", "No EMS vehicle deployed")
 menu.button("Return / remove EMS ambulance", remove_ambulance)
 menu.button("Examine nearest patient", examine_patient)
@@ -857,6 +916,7 @@ malice.on("unload", function()
 	transmitting = false
 	care_busy = false
 	hospital_treatment_busy = false
+	hospital_assessment_busy = false
 	hospital_transfer_busy = false
 	if hospital_patient then release_hospital_bed(hospital_patient) end
 	hospital_patient = nil
