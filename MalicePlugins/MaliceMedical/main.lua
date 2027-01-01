@@ -804,9 +804,13 @@ local function discharge_hospital_patient()
 	persist()
 	malice.send("malice-medical:discharge", ("EMS-%02d"):format(unit_number), patient, "discharged")
 	release_hospital_bed(patient)
-	hospital_patient = nil
-	if hospital_patient_row then hospital_patient_row:set("No admitted patient") end
 	patient_row:set("Hospital discharge complete")
+	if hospital_patient then
+		local next_record = patient_records[hospital_patient] or {}
+		if hospital_patient_row then hospital_patient_row:set(("Bed %d selected | %s"):format(hospital_patient_bed or 0, next_record.hospital_stage or "ADMITTED")) end
+	else
+		if hospital_patient_row then hospital_patient_row:set("No admitted patient") end
+	end
 	set_status(1)
 	malice.notify("Hospital discharge completed. EMS patient-care record closed.")
 end
@@ -977,9 +981,9 @@ malice.every(1, function()
 	end
 	reconcile_hospital_beds()
 	if hospital_patient and not alive(hospital_patient) then
-		release_hospital_bed(hospital_patient)
-		hospital_patient = nil
-		if hospital_patient_row then hospital_patient_row:set("Admitted patient unavailable") end
+		local deceased_patient = hospital_patient
+		release_hospital_bed(deceased_patient)
+		if hospital_patient_row and not hospital_patient then hospital_patient_row:set("Admitted patient unavailable") end
 	end
 	if incident and not alive(incident.ped) then
 		remove_incident()
