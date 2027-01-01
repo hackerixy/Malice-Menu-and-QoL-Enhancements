@@ -97,10 +97,17 @@ local function health_of(p)
 	return hp, max_hp
 end
 
+local function is_admitted_patient(p)
+	for _, occupant in ipairs(hospital_beds) do
+		if occupant == p then return true end
+	end
+	return false
+end
+
 local function injured_people(range)
 	local found = {}
 	for _, p in ipairs(malice.people(range or 180)) do
-		if alive(p) then
+		if alive(p) and not is_admitted_patient(p) then
 			local hp, max_hp = health_of(p)
 			if hp and max_hp and hp < max_hp then
 				found[#found + 1] = {ped = p, hp = hp, max = max_hp, distance = distance(p)}
@@ -515,6 +522,9 @@ local function update_hospital_beds_row()
 end
 
 local function allocate_hospital_bed(patient)
+	for index, occupant in ipairs(hospital_beds) do
+		if occupant == patient then return index end
+	end
 	for index = 1, #hospital_beds do
 		if not hospital_beds[index] then
 			hospital_beds[index] = patient
@@ -787,7 +797,7 @@ end
 local function discharge_hospital_patient()
 	if not on_duty then return malice.notify("Go on duty first.") end
 	local patient = hospital_patient
-	if hospital_treatment_busy or hospital_assessment_busy then return malice.notify("Wait for the current hospital procedure to finish.") end
+	if hospital_transfer_busy or hospital_treatment_busy or hospital_assessment_busy then return malice.notify("Wait for the current hospital procedure to finish.") end
 	if not alive(patient) then return malice.notify("No living admitted patient is ready for discharge.") end
 	local interior_id = current_interior_id()
 	if interior_id <= 0 or not hospital_seen[interior_id] then
@@ -811,7 +821,7 @@ local function discharge_hospital_patient()
 	else
 		if hospital_patient_row then hospital_patient_row:set("No admitted patient") end
 	end
-	set_status(1)
+	set_status(hospital_patient and 5 or 1)
 	malice.notify("Hospital discharge completed. EMS patient-care record closed.")
 end
 
@@ -864,6 +874,7 @@ menu.button("Select ED bed 2", function() select_hospital_patient(2) end)
 menu.button("Select ED bed 3", function() select_hospital_patient(3) end)
 menu.button("Reassess selected ED patient", function()
 	if not on_duty then return malice.notify("Go on duty first.") end
+	if hospital_transfer_busy or hospital_treatment_busy or hospital_assessment_busy then return malice.notify("Wait for the current ED procedure to finish.") end
 	local patient = hospital_patient
 	if not alive(patient) then return malice.notify("Select a living admitted patient first.") end
 	local hp, max_hp = health_of(patient)
