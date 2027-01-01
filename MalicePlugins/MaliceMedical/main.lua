@@ -29,6 +29,7 @@ local career = {
 	trauma_kits = math.max(0, math.tointeger(saved.trauma_kits) or 6),
 	cpr_kits = math.max(0, math.tointeger(saved.cpr_kits) or 3),
 }
+local hospital_sites = type(saved.hospital_sites) == "table" and saved.hospital_sites or {}
 local hospital_interiors = {}
 local hospital_seen = {}
 for _, interior in ipairs(type(saved.hospital_interiors) == "table" and saved.hospital_interiors or {}) do
@@ -53,8 +54,12 @@ local hospital_treatment_busy = false
 local hospital_assessment_busy = false
 local hospital_transfer_busy = false
 local ambulance, ambulance_mark
+local crew = {}
+local siren_mode = 0
+local crew_busy = false
 local hospital_mark, hospital_destination
 local remove_ambulance
+local nearest_hospital_route
 local set_status
 local hospital_sites_row, hospital_patient_row, hospital_beds_row, hospital_history_row
 local hospital_history_index = 0
@@ -85,7 +90,7 @@ local function persist()
 		admissions = career.admissions, discharges = career.discharges,
 		xp = career.xp, certifications = earned_certs, radio_history = radio_history, dispatch_history = dispatch_history, radio_alerts = radio_alerts,
  		trauma_kits = career.trauma_kits, cpr_kits = career.cpr_kits,
-		hospital_interiors = hospital_interiors,
+		hospital_interiors = hospital_interiors, hospital_sites = hospital_sites,
 		role = role_index, channel = channel_index, unit = unit_number,
 	})
 end
@@ -217,6 +222,9 @@ local function injured_people(range)
 end
 
 remove_ambulance = function()
+	for _, member in ipairs(crew) do if malice.exists(member) then malice.delete(member) end end
+	crew = {}
+	siren_mode = 0
 	if ambulance_mark then ambulance_mark:remove() ambulance_mark = nil end
 	if ambulance and malice.exists(ambulance) then malice.delete(ambulance) end
 	ambulance = nil
@@ -232,6 +240,17 @@ local function deploy_ambulance()
 		local vehicle = malice.spawn_car("ambulance", malice.ahead(8), malice.heading())
 		if not vehicle then return malice.notify("Ambulance model unavailable. Check this GTA build's vehicle model names.") end
 		ambulance = vehicle
+		-- Crew are owned by this plugin and removed with the ambulance.
+		for i, model in ipairs({"s_m_m_paramedic_01", "s_f_y_scrubs_01"}) do
+			local ok, member = pcall(malice.spawn_person, model, malice.ahead(4 + i), malice.heading())
+			if ok and member then
+				crew[#crew + 1] = member
+				local seat = i - 1
+				if game.IS_VEHICLE_SEAT_FREE(vehicle, seat) then
+					game.SET_PED_INTO_VEHICLE(member, vehicle, seat)
+				end
+			end
+		end
 		ambulance_mark = malice.mark(vehicle, {style = "personal_vehicle", icon = "van"})
 		ambulance_row:set("EMS ambulance deployed")
 		malice.notify("EMS ambulance deployed nearby. Enter it and return to the patient.")
@@ -259,6 +278,7 @@ local function load_patient()
 			if game.GET_PED_IN_VEHICLE_SEAT(ambulance, seat) == target then
 				incident.stage = "Transporting"
 				set_status(4)
+				if not nearest_hospital_route() then malice.notify("Register a hospital interior to enable automatic routing.") end
 				patient_row:set("Patient loaded | Transporting")
 				malice.send("malice-medical:patient_loaded", ("EMS-%02d"):format(unit_number), target, ambulance)
 				malice.notify("Patient loaded. Drive to the hospital; hospital handoff is the next phase.")
@@ -708,6 +728,8 @@ local function register_current_hospital_interior()
 		return malice.notify("This interior is already registered as a hospital site (ID %d).", id)
 	end
 	hospital_seen[id] = true
+	local pos = malice.where()
+	hospital_sites[tostring(id)] = {x = pos.x, y = pos.y, z = pos.z}
 	hospital_interiors[#hospital_interiors + 1] = id
 	table.sort(hospital_interiors)
 	persist()
@@ -721,12 +743,45 @@ local function unregister_current_hospital_interior()
 		return malice.notify("Current interior is not in the hospital registry.")
 	end
 	hospital_seen[id] = nil
+	hospital_sites[tostring(id)] = nil
 	for i, registered in ipairs(hospital_interiors) do
 		if registered == id then table.remove(hospital_interiors, i) break end
 	end
 	persist()
 	update_hospital_sites_row()
 	malice.notify("Hospital interior ID %d removed from the registry.", id)
+end
+
+nearest_hospital_route = function()
+	if not incident or incident.stage ~= "Transporting" then return false end
+	local origin = malice.where()
+	local best, best_distance
+	for _, id in ipairs(hospital_interiors) do
+		local site = hospital_sites[tostring(id)]
+		if type(site) == "table" and type(site.x) == "number" and type(site.y) == "number" and type(site.z) == "number" then
+			local pos = vec(site.x, site.y, site.z)
+			local d = origin:distance(pos)
+			if not best_distance or d < best_distance then best, best_distance = pos, d end
+		end
+	end
+	if not best then return false end
+	hospital_destination = best
+	if hospital_mark then hospital_mark:remove() end
+	hospital_mark = malice.mark(best, {style = "objective", icon = "objective"})
+	malice.notify("Dispatch: nearest registered hospital marked (%.0f m).", best_distance)
+	return true
+end
+
+local function cycle_siren()
+	if not ambulance or not malice.exists(ambulance) then return malice.notify("Deploy an ambulance first.") end
+	local mode = (siren_mode + 1) % 3
+	local ok = pcall(function()
+		game.SET_VEHICLE_SIREN(ambulance, mode ~= 0)
+		game.SET_VEHICLE_HAS_MUTED_SIRENS(ambulance, mode ~= 2)
+	end)
+	if not ok then return malice.notify("Ambulance siren control unavailable.") end
+	siren_mode = mode
+	malice.notify("Ambulance: %s", ({"OFF", "LIGHTS ONLY", "LIGHTS + SIREN"})[mode + 1])
 end
 
 local function set_hospital_destination()
@@ -1341,6 +1396,7 @@ local function ems_build_pages()
 			function() return radio_enabled and "ON" or "OFF" end),
 		ems_action("Request backup", function() broadcast_radio("Requesting backup at my location.") end),
 		ems_action("Emergency dispatch", function() broadcast_radio("Emergency response requested. Priority one.") end),
+		ems_action("Ambulance lights / siren", cycle_siren),
 		ems_action("Request hospital", function() broadcast_radio("Dispatch, requesting nearest hospital for patient transport.") end),
 		ems_action("Patient critical", function() broadcast_radio("Patient critical. Requesting advanced support.") end),
 		ems_action("Transporting patient", function() broadcast_radio("Patient loaded. Transporting to hospital waypoint.") end),
@@ -1367,6 +1423,8 @@ local function ems_build_pages()
 	ambulance_ops.entries = {
 		ems_action("Deploy EMS ambulance", deploy_ambulance),
 		ems_action("Load active patient", load_patient),
+		ems_action("Cycle ambulance lights / siren", cycle_siren, function() return ({"OFF", "LIGHTS", "LIGHTS + SIREN"})[siren_mode + 1] end),
+		ems_action("Route to nearest registered hospital", function() if not nearest_hospital_route() then malice.notify("Load patient and register a hospital first.") end end),
 		ems_action("Set hospital route from GPS waypoint", set_hospital_destination),
 		ems_action("Complete hospital handoff", complete_hospital_handoff),
 		ems_action("Remove EMS ambulance", remove_ambulance),
