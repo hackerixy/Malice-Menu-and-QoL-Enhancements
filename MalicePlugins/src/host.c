@@ -92,7 +92,7 @@ static void pool_take(size_t place)
 #endif
 static bool host_busy(void)
 {
-	return s_maker.slot >= 0 || s_object.phase != 0 || s_object.result != 0;
+	return s_object.phase != 0 || s_object.result != 0;
 }
 static void host_stop(bool give)
 {
