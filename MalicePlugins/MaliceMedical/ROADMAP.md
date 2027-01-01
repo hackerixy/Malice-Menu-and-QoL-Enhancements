@@ -11,15 +11,16 @@
 - Persistence: career progression, certifications, equipment unlocks, records and preferences.
 
 ## Technical phases
-1. **Foundation (current):** dedicated plugin menu, duty toggle, roles, status, radio channel selector, local PTT indicator, nearby injured-NPC dispatch offers, GPS call marker and basic patient examination.
-2. **Patient simulation (in progress):** timed field treatment and CPR/resuscitation workflows now call documented health/revival natives; health-based trauma triage and active-call simulated bleeding/deterioration with field bleed control are implemented. Remaining: richer injury profiles, defibrillation and validated native animations/effects.
+1. **Foundation:** dedicated plugin menu, duty toggle, roles, status, radio channel selector, local PTT indicator, nearby injured-NPC dispatch offers, GPS call marker and basic patient examination.
+2. **Patient simulation (in progress):** timed field treatment and CPR/resuscitation workflows call documented health/revival natives; health-based trauma triage and active-call simulated bleeding/deterioration with field bleed control are implemented. Remaining: richer injury profiles, defibrillation and validated native animations/effects.
 3. **Ambulance operations (in progress):** EMS ambulance deployment, vehicle marker, passenger-seat patient loading and transport status are implemented. Remaining: vehicle selection, safe stretcher animations and ambulance AI.
-4. **Hospital loop (in progress):** player GPS waypoint routing, arrival-radius check, patient handoff, saved handoff counter and limited supply restocking are implemented. Remaining: identify actual hospital locations/interiors, admission, bed state, hospital treatment and discharge.
+4. **Hospital loop (expanded):** GPS waypoint routing, arrival-radius check, saved hospital-interior allowlist registration/unregistration, interior-ID verification at handoff, patient-in-ambulance verification, handoff counter and limited supply restocking. This is not automatic hospital recognition: the player must register a confirmed hospital interior while inside it. Remaining: validated GTA VI hospital IDs, automatic location discovery, admission, bed state, hospital treatment and discharge.
 5. **Communications depth (in progress):** canned radio transmissions, inbound channel log and inter-plugin unit-status/dispatch/patient/handoff events are implemented. Remaining: dispatch queue, richer call logs, audio callouts and channel permissions.
 6. **Validation and packaging:** Lua syntax checks, SDK API audit, PS5 runtime tests, memory/cleanup tests, install ZIP and release notes.
 
 ## Explicit SDK constraints
 - SDK documents Lua 5.4 plugin APIs, controller polling, menu rows, HUD text, notifications, local WAV playback, plugin-to-plugin events, NPC/vehicle spawning, markers and saved tables.
+- SDK documents `GET_INTERIOR_FROM_ENTITY`; this supports interior-ID checking but does not identify a hospital by name or building type. The current allowlist is populated by the player while inside a confirmed hospital interior.
 - SDK does not document microphone capture or online voice transport. PTT currently means a local controller-driven transmit indicator and cue, not real voice.
 - All GTA native calls must be checked against the SDK's generated native signatures and then tested in-game before being used for consequential actions.
 - Do not modify Malice Menu or Malice Loader for this plugin.
