@@ -428,26 +428,32 @@ local function check_stretcher_carry_support()
 		return malice.notify("Carry diagnostic unavailable. Check the Malice native bridge log.")
 	end
 
-	-- Read-only probes only: GTA VI exposes the optimal-config lookup, but no
-	-- script evidence maps a returned config/slot to this hospital gurney yet.
+	-- Probe the game's optimal configs and request their assets. This never
+	-- starts TASK_CARRIABLE; pressing again later checks async load completion.
 	local state_ok, state = pcall(game.GET_CARRIABLE_ENTITY_STATE, stretcher)
-	local config_parts = {}
+	local config_parts, load_parts = {}, {}
 	for index = 0, 3 do
 		local config_ok, config = pcall(game._GET_OPTIMAL_CARRY_CONFIG, stretcher, index)
-		if config_ok then
+		if config_ok and config and config ~= 0 then
 			config_parts[#config_parts + 1] = ("%d=%s"):format(index, tostring(config))
+			local request_ok, request_err = pcall(game._REQUEST_CARRIABLE_CONFIG, config, stretcher)
+			local loaded_ok, loaded = pcall(game._HAS_REQUESTED_CARRIABLE_CONFIG_LOADED, config, stretcher)
+			load_parts[#load_parts + 1] = ("%d:%s"):format(index,
+				loaded_ok and (loaded and "loaded" or (request_ok and "pending" or "request-failed"))
+					or (request_ok and "load-check-unavailable" or tostring(request_err)))
 		else
-			config_parts[#config_parts + 1] = ("%d=unavailable"):format(index)
+			config_parts[#config_parts + 1] = ("%d=%s"):format(index, config_ok and "none" or "unavailable")
+			load_parts[#load_parts + 1] = ("%d:n/a"):format(index)
 		end
 	end
 	local state_text = state_ok and tostring(state) or "unavailable"
-	local configs_text = table.concat(config_parts, ", ")
-	malice.log("EMS gurney diagnostic: entity=%s carriable=%s state=%s optimal_configs={%s}",
-		tostring(stretcher), tostring(carriable), state_text, configs_text)
+	local configs_text, loads_text = table.concat(config_parts, ", "), table.concat(load_parts, ", ")
+	malice.log("EMS gurney diagnostic: entity=%s carriable=%s state=%s optimal_configs={%s} config_loads={%s}",
+		tostring(stretcher), tostring(carriable), state_text, configs_text, loads_text)
 	if carriable then
-		malice.notify("GURNEY CHECK | carriable YES | state %s | config probes logged. Carry task remains disabled pending verified mapping.", state_text)
+		malice.notify("GURNEY CHECK | carriable YES | state %s | config load results logged. No carry task started.", state_text)
 	else
-		malice.notify("GURNEY CHECK | carriable NO | state %s | no carry task started.", state_text)
+		malice.notify("GURNEY CHECK | carriable NO | state %s | config load results logged. No carry task started.", state_text)
 	end
 end
 
