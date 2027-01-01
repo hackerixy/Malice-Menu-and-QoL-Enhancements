@@ -1,0 +1,25 @@
+# Malice Medical — Full Version Implementation Plan
+
+## Product structure
+- Standalone plugin page: MALICE MEDICAL | EMS.
+- Duty lifecycle: role selection, unit identifier, status, shift statistics.
+- Communications: channel selector, PTT state, dispatch traffic, call acknowledgements, radio log, inter-plugin event bridge where supported.
+- Dispatch: generated and detected emergency incidents, priority, acceptance/decline, GPS markers, unit assignment.
+- Patient care: patient identification, primary/secondary survey, vitals, injury classification, treatment workflow, CPR/defibrillation and patient handoff.
+- Field operations: ambulance access/spawn, equipment loadout, stretcher and patient transport.
+- Hospital: emergency department, admission, bed allocation, treatment and discharge.
+- Persistence: career progression, certifications, equipment unlocks, records and preferences.
+
+## Technical phases
+1. **Foundation (current):** dedicated plugin menu, duty toggle, roles, status, radio channel selector, local PTT indicator, nearby injured-NPC dispatch offers, GPS call marker and basic patient examination.
+2. **Patient simulation:** injury profiles, bleeding/trauma states, triage, treatment protocols, CPR/defibrillation and validated native animations/effects.
+3. **Ambulance operations:** vehicle selection/spawn, patient loading, transport missions, arrival and handoff.
+4. **Hospital loop:** hospital detection/locations, admission, bed state, treatment, discharge and records.
+5. **Communications depth:** dispatch queue, unit-to-dispatch text traffic, inter-plugin events, call logs, audio callouts and channel permissions.
+6. **Validation and packaging:** Lua syntax checks, SDK API audit, PS5 runtime tests, memory/cleanup tests, install ZIP and release notes.
+
+## Explicit SDK constraints
+- SDK documents Lua 5.4 plugin APIs, controller polling, menu rows, HUD text, notifications, local WAV playback, plugin-to-plugin events, NPC/vehicle spawning, markers and saved tables.
+- SDK does not document microphone capture or online voice transport. PTT currently means a local controller-driven transmit indicator and cue, not real voice.
+- All GTA native calls must be checked against the SDK's generated native signatures and then tested in-game before being used for consequential actions.
+- Do not modify Malice Menu or Malice Loader for this plugin.
