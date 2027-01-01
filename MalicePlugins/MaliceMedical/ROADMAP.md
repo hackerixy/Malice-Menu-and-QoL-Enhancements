@@ -24,3 +24,14 @@
 - SDK does not document microphone capture or online voice transport. PTT currently means a local controller-driven transmit indicator and cue, not real voice.
 - All GTA native calls must be checked against the SDK's generated native signatures and then tested in-game before being used for consequential actions.
 - Do not modify Malice Menu or Malice Loader for this plugin.
+
+
+## Custom interface phase (implemented; runtime validation pending)
+
+- Added a plugin-owned Malice-PD-style custom EMS panel using the documented panel/text drawing APIs.
+- Main panel shortcut: L3 + Circle. D-pad Up/Down navigates; Cross selects; Circle or D-pad Left returns/closes.
+- Added grouped pages for duty/unit, dispatch, radio, field care, ambulance, emergency department, and career/patient records.
+- Kept the original native plugin page as a fallback.
+- Added independent radio quick-call combos while on duty: hold L1 + Square/Triangle/Cross/Circle for backup/critical/transporting/available. L1 alone remains the local PTT indicator, not live voice.
+- Existing D-pad dispatch accept/decline behavior remains intact.
+- Build-time Lua syntax validation is required; in-game PS5/GTA VI UI layout, button interception and gameplay compatibility still need user runtime testing.
