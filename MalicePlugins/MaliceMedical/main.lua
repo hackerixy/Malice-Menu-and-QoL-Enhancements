@@ -2034,10 +2034,14 @@ local function ems_build_pages()
 		ems_action("Remove physical stretcher", remove_stretcher),
 		ems_action("Crew follow player", function()
 			if not on_duty then return malice.notify("Go on duty first.") end
-			for _, member in ipairs(crew) do
-				if malice.exists(member) then game.TASK_GO_TO_ENTITY(member, malice.me(), -1, 2.5, 1.0) end
+			for index, member in ipairs(crew) do
+				if alive(member) then
+					local offset = index == 1 and vec(1.15, -1.8, 0) or vec(-1.15, -2.6, 0)
+					game.TASK_FOLLOW_TO_OFFSET_OF_ENTITY(member, malice.me(), offset, 2.0, -1, 2.0, true, false, false, false, false)
+					crew.follow_modes[member] = "follow"
+				end
 			end
-			malice.notify("Crew instructed to follow.")
+			malice.notify("Doctor and nurse are following your position.")
 		end),
 		ems_action("Deploy backup medical team", deploy_backup_medics, function() return ("%d/4 CREW"):format(#crew) end),
 		ems_action("Crew respond to active patient", stage_crew_at_patient),
