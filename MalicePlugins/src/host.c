@@ -1636,15 +1636,11 @@ static bool menu_give(int slot, uint32_t ticket, char* text, int n)
 	if (!host_give(slot, ticket, mine, mine ? n : FILE_NO_MEMORY)) file_drop(mine);
 	return true; /* the text is not the menu's any more */
 }
-static bool host_busy(void)
-{
-	return s_object.phase != 0 || s_object.result != 0;
-}
 __attribute__((visibility("default"), used)) const HostTable* host_entry(void)
 {
 	static HostTable t; /* filled in here: nothing for the loader to relocate that could be forgotten */
 	t = (HostTable){HOST_VERSION, host_start, host_load,   host_unload, host_tick, host_state,   host_error,
 	                host_memory,  heap_left,  menu_get,    menu_drop,   s_row,     host_take, s_text, host_hidden,
-	                host_wants,   menu_give,  s_panel,     &s_panels, host_stop, host_busy};
+	                host_wants,   menu_give,  s_panel,     &s_panels, host_stop};
 	return &t;
 }
