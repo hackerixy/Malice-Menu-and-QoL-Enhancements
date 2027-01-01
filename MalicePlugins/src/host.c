@@ -1015,7 +1015,7 @@ static void object_cancel(void)
 static int object_made(uint64_t out[2])
 {
 	HostObjectSpawn* s = &s_object;
-	if (!s->result) return 0;
+	if (s->phase || !s->result) return 0;
 	int result = s->result;
 	if (result > 0) out[0] = s->id[0], out[1] = s->id[1];
 	s->result = 0;
@@ -1027,6 +1027,16 @@ static void object_tick(void)
 	HostObjectSpawn* s = &s_object;
 	if (!s->phase) return;
 	uint64_t arg[2] = {s->hash, 0};
+	if (s->phase == 3) {
+		if (++s->ticks < 8) return;
+		s->phase = 0;
+		if (s->cancel) {
+			if (s->result > 0) object_delete(s->id);
+			s->result = 0;
+			memset(s->id, 0, sizeof s->id);
+		}
+		return;
+	}
 	if (s->cancel && s->phase == 1) {
 		ask("SET_MODEL_AS_NO_LONGER_NEEDED", arg, 1);
 		s->phase = 0;
@@ -1064,11 +1074,9 @@ static void object_tick(void)
 				uint64_t ground[4] = {s->id[0], s->id[1], 0, 0}, result[4] = {0};
 				s_game.call(game + 0x6b3a5c0, ground, 4, result);
 				ask("SET_MODEL_AS_NO_LONGER_NEEDED", arg, 1);
-				s->phase = 0;
-				if (s->cancel) {
-					object_delete(s->id);
-					memset(s->id, 0, sizeof s->id);
-				} else s->result = 1;
+				s->phase = 3;
+				s->ticks = 0;
+				s->result = 1;
 				return;
 			}
 		}
@@ -1076,6 +1084,12 @@ static void object_tick(void)
 	}
 failed:
 	ask("SET_MODEL_AS_NO_LONGER_NEEDED", arg, 1);
+	if (s->phase == 2) {
+		s->phase = 3;
+		s->ticks = 0;
+		s->result = -1;
+		return;
+	}
 	s->phase = 0;
 	if (s->cancel) s->result = 0;
 	else s->result = -1;
