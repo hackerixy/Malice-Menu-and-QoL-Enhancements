@@ -26,7 +26,7 @@ function V:distance(o) return (self - o):length() end
 function V:flat(o) local x, y = self.x - o.x, self.y - o.y return math.sqrt(x * x + y * y) end
 function V:unit() local n = self:length() return n > 0 and self / n or vec() end
 
-local malice = {vec = vec, now = clock, hash = host.hash, model = host.model, log = print, out = host.out, version = "0.11"}
+local malice = {vec = vec, now = clock, hash = host.hash, model = host.model, log = print, out = host.out, version = "0.12"}
 
 -- the plugin's file runs as a task too, because it may have to wait for its other files
 local starting, start_at
