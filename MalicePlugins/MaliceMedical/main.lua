@@ -366,7 +366,10 @@ local function request_call()
 			or ratio <= 0.75 and "PRIORITY 3 - ROUTINE" or "PRIORITY 4 - LOW"
 		candidates[#candidates + 1] = {ped = candidate.ped, hp = candidate.hp, max = candidate.max, priority = candidate_priority}
 	end
-	offer = {ped = p, hp = hp, max = max_hp, priority = priority, candidates = candidates, selected = 1, expires = malice.now() + 35}
+	local complaints = {"Traffic accident", "Fall injury", "Sick civilian", "Medical distress"}
+	local complaint = complaints[math.random(#complaints)]
+	offer = {ped = p, hp = hp, max = max_hp, priority = priority, complaint = complaint, candidates = candidates, selected = 1, expires = malice.now() + 35}
+	malice.notify("Dispatch: %s | %s", complaint, priority)
 	local street = malice.street(malice.where(p)) or "Unknown location"
 	record_dispatch(("OFFER | %s | %s"):format(priority, street))
 	malice.notify("DISPATCH OFFER: %s near %s. %d nearby calls. D-pad UP/DOWN selects; RIGHT accepts; LEFT declines.",
@@ -403,6 +406,7 @@ local function accept_call()
 		created = malice.now(),
 		stage = "En route",
 		priority = o.priority,
+		complaint = o.complaint or "Medical call",
 		lost = 0,
 		mark = malice.mark(o.ped, {style = "objective", icon = "npc_target"}),
 	}
@@ -1250,25 +1254,25 @@ local ems_ui_open = false
 local ems_combo_at = -1
 local ems_page
 local radio_page
-local ems_panel = malice.panel(0.655, 0.185, 0.325, 0.44, {
+local ems_panel = malice.panel(0.49, 0.185, 0.49, 0.44, {
 	hidden = true, color = 0x0b0f16, alpha = 0.92, round = 24
 })
-local ems_header = malice.panel(0.655, 0.185, 0.325, 0.064, {
+local ems_header = malice.panel(0.49, 0.185, 0.49, 0.064, {
 	hidden = true, color = 0x176b86, alpha = 1, round = 24
 })
-local ems_highlight = malice.panel(0.663, 0.265, 0.309, 0.039, {
+local ems_highlight = malice.panel(0.498, 0.265, 0.474, 0.039, {
 	hidden = true, color = 0xe8f4f7, alpha = 0.96, round = 10
 })
-local ems_title = malice.text("", 0.671, 0.217, {
+local ems_title = malice.text("", 0.506, 0.217, {
 	size = 37, color = 0xffffff, font = "heavy", outline = true
 })
-local ems_footer = malice.text("D-PAD  NAVIGATE     ✕ SELECT     ○ BACK", 0.671, 0.615, {
+local ems_footer = malice.text("D-PAD  NAVIGATE     ✕ SELECT     ○ BACK", 0.506, 0.615, {
 	size = 24, color = 0xcbd4dc, outline = true
 })
 local ems_rows = {}
 for i = 1, 8 do
 	ems_rows[i] = {
-		name = malice.text("", 0.674, 0.275 + (i - 1) * 0.043, {size = 32, color = 0xffffff, outline = true}),
+		name = malice.text("", 0.51, 0.275 + (i - 1) * 0.043, {size = 32, color = 0xffffff, outline = true}),
 		value = malice.text("", 0.963, 0.275 + (i - 1) * 0.043, {size = 28, color = 0xcbd4dc, align = "right", outline = true}),
 	}
 end
@@ -1331,6 +1335,8 @@ local function ems_build_pages()
 		ems_action("Toggle radio monitor", function() radio_enabled = not radio_enabled; if not radio_enabled then transmitting=false end; malice.notify("Radio monitor: %s", radio_enabled and "ON" or "OFF") end,
 			function() return radio_enabled and "ON" or "OFF" end),
 		ems_action("Request backup", function() broadcast_radio("Requesting backup at my location.") end),
+		ems_action("Emergency dispatch", function() broadcast_radio("Emergency response requested. Priority one.") end),
+		ems_action("Request hospital", function() broadcast_radio("Dispatch, requesting nearest hospital for patient transport.") end),
 		ems_action("Patient critical", function() broadcast_radio("Patient critical. Requesting advanced support.") end),
 		ems_action("Transporting patient", function() broadcast_radio("Patient loaded. Transporting to hospital waypoint.") end),
 		ems_action("Unit available", function() broadcast_radio("10-8 | Unit available for new assignment.") end),
@@ -1440,20 +1446,20 @@ local function ems_draw()
 	local first = math.max(1, math.min(ems_page.selected - 7, total - 7))
 	local visible_count = math.min(8, total)
 	local panel_height = 0.064 + visible_count * 0.043 + 0.055
-	ems_panel:size(0.325, panel_height)
-	ems_header:size(0.325, 0.064)
+	ems_panel:size(0.49, panel_height)
+	ems_header:size(0.49, 0.064)
 	ems_title:set("%s", ems_page.title)
 	for i = 1, 8 do
 		local entry = entries[first + i - 1]
 		local y = 0.275 + (i - 1) * 0.043
 		if entry then
-			ems_rows[i].name:move(0.674, y)
+			ems_rows[i].name:move(0.51, y)
 			ems_rows[i].value:move(0.963, y)
 			ems_rows[i].name:set("%s", entry.label)
 			local value = entry.value and (type(entry.value) == "function" and entry.value() or entry.value) or ""
 			ems_rows[i].value:set("%s", tostring(value or ""))
 			if first + i - 1 == ems_page.selected then
-				ems_highlight:move(0.663, y - 0.010)
+				ems_highlight:move(0.498, y - 0.010)
 				ems_highlight:show(true)
 				ems_rows[i].name:color(0x101820)
 				ems_rows[i].value:color(0x176b86)
