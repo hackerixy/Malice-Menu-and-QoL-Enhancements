@@ -38,7 +38,7 @@ local last_tx_beep = 0
 
 -- Forward-declare rows and HUD objects used by callbacks defined below.
 local duty_row, role_row, status_row, channel_row, radio_row
-local patient_row, exam_row, stats_row
+local patient_row, exam_row, stats_row, care_row
 local radio_hud, radio_hint
 
 local function persist()
@@ -230,6 +230,7 @@ local function begin_patient_care(kind)
 		return malice.notify("Further treatment is not available yet. Continue monitoring the patient.")
 	end
 	care_busy = true
+	care_row:set("%s in progress", kind)
 	local start = malice.where()
 	local duration = kind == "CPR" and 12 or 6
 	malice.notify("%s started. Stay beside the patient.", kind)
@@ -239,10 +240,12 @@ local function begin_patient_care(kind)
 			if not on_duty or not valid_person(target) or distance(target) > 4.0
 				or malice.where():distance(start) > 1.8 then
 					care_busy = false
+					care_row:set("%s cancelled", kind)
 					return malice.notify("%s cancelled: keep the patient close and remain in position.", kind)
 				end
 			if kind == "CPR" and alive(target) and not game.IS_PED_FATALLY_INJURED(target) then
 				care_busy = false
+				care_row:set("CPR stopped")
 				return malice.notify("CPR stopped: the patient is no longer in cardiac arrest.")
 			end
 		end
@@ -253,6 +256,7 @@ local function begin_patient_care(kind)
 			game.REVIVE_INJURED_PED(target)
 			game.SET_ENTITY_HEALTH(target, math.max(25, math.floor(game.GET_ENTITY_MAX_HEALTH(target, false) * 0.30)), me(), false, false)
 			if alive(target) then
+				if not patient_records[target] then career.patients = career.patients + 1 end
 				record = patient_records[target] or {}
 				record.last_treatment = malice.now()
 				record.condition = "RESUSCITATED"
@@ -279,6 +283,7 @@ local function begin_patient_care(kind)
 			end
 		end
 		care_busy = false
+		care_row:set("%s complete", kind)
 	end)
 end
 
@@ -309,6 +314,7 @@ menu.button("Request emergency dispatch", request_call)
 menu.button("Examine nearest patient", examine_patient)
 menu.button("Apply field treatment", function() begin_patient_care("Field treatment") end)
 menu.button("Perform CPR / resuscitation", function() begin_patient_care("CPR") end)
+care_row = menu.info("Patient care", "Idle")
 menu.button("Close active incident", close_call)
 patient_row = menu.info("Active patient", "No active patient")
 exam_row = menu.info("Last examination", last_exam)
@@ -385,6 +391,7 @@ end)
 malice.on("unload", function()
 	on_duty = false
 	transmitting = false
+	care_busy = false
 	offer = nil
 	remove_incident()
 	pad.take()
