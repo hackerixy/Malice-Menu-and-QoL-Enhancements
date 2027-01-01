@@ -26,6 +26,15 @@ local career = {
 	trauma_kits = math.max(0, math.tointeger(saved.trauma_kits) or 6),
 	cpr_kits = math.max(0, math.tointeger(saved.cpr_kits) or 3),
 }
+local hospital_interiors = {}
+local hospital_seen = {}
+for _, interior in ipairs(type(saved.hospital_interiors) == "table" and saved.hospital_interiors or {}) do
+	local id = math.tointeger(interior)
+	if id and id > 0 and not hospital_seen[id] then
+		hospital_seen[id] = true
+		hospital_interiors[#hospital_interiors + 1] = id
+	end
+end
 local role_index = math.max(1, math.min(#roles, math.tointeger(saved.role) or 1))
 local channel_index = math.max(1, math.min(#channels, math.tointeger(saved.channel) or 1))
 local status_index = 1
@@ -37,6 +46,8 @@ local incident, offer
 local ambulance, ambulance_mark
 local hospital_mark, hospital_destination
 local remove_ambulance
+local set_status
+local hospital_sites_row
 local patient_records = {}
 local care_busy = false
 local last_exam = "No patient examined"
@@ -51,7 +62,8 @@ local function persist()
 		shifts = career.shifts, calls = career.calls,
 		examinations = career.examinations, patients = career.patients,
 		handoffs = career.handoffs,
-		trauma_kits = career.trauma_kits, cpr_kits = career.cpr_kits,
+ 		trauma_kits = career.trauma_kits, cpr_kits = career.cpr_kits,
+		hospital_interiors = hospital_interiors,
 		role = role_index, channel = channel_index, unit = unit_number,
 	})
 end
@@ -165,7 +177,7 @@ local function broadcast_radio(message)
 	malice.notify("EMS radio [%s]: %s", channel, message)
 end
 
-local function set_status(index)
+set_status = function(index)
 	status_index = math.max(1, math.min(#statuses, index))
 	persist()
 	malice.send("malice-medical:unit_status", ("EMS-%02d"):format(unit_number), roles[role_index], statuses[status_index], channels[channel_index])
@@ -422,6 +434,48 @@ local function begin_patient_care(kind)
 	end)
 end
 
+local function current_interior_id()
+	local id = game.GET_INTERIOR_FROM_ENTITY(malice.me())
+	return math.tointeger(id) or 0
+end
+
+local function update_hospital_sites_row()
+	if hospital_sites_row then
+		hospital_sites_row:set(("Registered hospital interiors: %d"):format(#hospital_interiors))
+	end
+end
+
+local function register_current_hospital_interior()
+	if not on_duty then return malice.notify("Go on duty first.") end
+	local id = current_interior_id()
+	if id <= 0 then
+		return malice.notify("You are not inside a loaded interior. Enter the hospital interior, then register it.")
+	end
+	if hospital_seen[id] then
+		return malice.notify("This interior is already registered as a hospital site (ID %d).", id)
+	end
+	hospital_seen[id] = true
+	hospital_interiors[#hospital_interiors + 1] = id
+	table.sort(hospital_interiors)
+	persist()
+	update_hospital_sites_row()
+	malice.notify("Hospital interior registered: ID %d. Only register a confirmed hospital interior.", id)
+end
+
+local function unregister_current_hospital_interior()
+	local id = current_interior_id()
+	if id <= 0 or not hospital_seen[id] then
+		return malice.notify("Current interior is not in the hospital registry.")
+	end
+	hospital_seen[id] = nil
+	for i, registered in ipairs(hospital_interiors) do
+		if registered == id then table.remove(hospital_interiors, i) break end
+	end
+	persist()
+	update_hospital_sites_row()
+	malice.notify("Hospital interior ID %d removed from the registry.", id)
+end
+
 local function set_hospital_destination()
 	if not incident or incident.stage ~= "Transporting" then
 		return malice.notify("Load an active patient before setting the hospital route.")
@@ -447,8 +501,12 @@ local function complete_hospital_handoff()
 	if not hospital_destination then
 		return malice.notify("Set the hospital GPS waypoint first.")
 	end
-	if malice.where():distance(hospital_destination) > 30 then
+ 	if malice.where():distance(hospital_destination) > 30 then
 		return malice.notify("Hospital waypoint not reached. Get within 30 metres.")
+	end
+	local interior_id = current_interior_id()
+	if interior_id <= 0 or not hospital_seen[interior_id] then
+		return malice.notify("Hospital not verified: enter a registered hospital interior before handoff.")
 	end
 	if not game.IS_PED_IN_ANY_VEHICLE(incident.ped, false, false, false)
 		or game.GET_VEHICLE_PED_IS_USING(incident.ped, false) ~= ambulance then
@@ -513,6 +571,9 @@ menu.button("Request emergency dispatch", request_call)
 menu.button("Deploy EMS ambulance", deploy_ambulance)
 menu.button("Load active patient into ambulance", load_patient)
 menu.button("Set hospital route from GPS waypoint", set_hospital_destination)
+menu.button("Register current hospital interior", register_current_hospital_interior)
+menu.button("Unregister current interior", unregister_current_hospital_interior)
+hospital_sites_row = menu.info("Hospital registry", "Registered hospital interiors: " .. #hospital_interiors)
 menu.button("Complete hospital patient handoff", complete_hospital_handoff)
 ambulance_row = menu.info("EMS vehicle", "No EMS vehicle deployed")
 menu.button("Return / remove EMS ambulance", remove_ambulance)
