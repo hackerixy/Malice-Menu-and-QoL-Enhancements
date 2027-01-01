@@ -278,6 +278,13 @@ local function load_patient()
 	if distance(target) > 5.0 or malice.where(ambulance):distance(malice.where(target)) > 7.0 then
 		return malice.notify("Bring the ambulance within 5 metres of the patient.")
 	end
+	if malice.where():distance(malice.where(ambulance)) > 12.0 then
+		return malice.notify("Move closer to the ambulance before supervising patient loading.")
+	end
+	local vehicle_speed = game.GET_ENTITY_SPEED(ambulance)
+	if vehicle_speed and vehicle_speed > 1.0 then
+		return malice.notify("Stop the ambulance completely before loading a patient.")
+	end
 	if game.IS_PED_IN_ANY_VEHICLE(target, false, false, false) then
 		return malice.notify("Patient is already inside a vehicle.")
 	end
