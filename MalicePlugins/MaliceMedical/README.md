@@ -12,7 +12,9 @@ A standalone EMS job plugin for Malice Menu, written for the Malice Lua 5.4 plug
 - EMS radio HUD with L1 push-to-talk state indicator and local confirmation tones.
 - Dispatch offers based on nearby NPCs with reduced health, prioritized by severity and distance.
 - EMS ambulance deployment, map marker, patient loading into an available passenger seat and transport status.
-- Hospital route using the player's GPS waypoint, arrival-radius check and patient handoff tracking.
+- GPS waypoint routing with a 30-metre arrival check.
+- Hospital interior allowlist: register a hospital interior while physically inside it; patient handoff is rejected unless the player is currently inside a registered interior.
+- Saved hospital interior IDs, with register/unregister controls and a live registry count.
 - Consumable trauma and CPR kits; successful procedures consume supplies, and completed handoffs restock a limited amount.
 - Accept / decline dispatch using D-pad right / left.
 - GPS objective marker for an accepted call.
@@ -24,6 +26,12 @@ A standalone EMS job plugin for Malice Menu, written for the Malice Lua 5.4 plug
 - Patient-care status feedback and saved patient-care counts.
 - Saved career counters and patient examination summary.
 - Cleanup of markers, HUD and controller capture on plugin unload.
+
+## Hospital setup and verification boundary
+
+The SDK documents `GET_INTERIOR_FROM_ENTITY`, so the plugin can verify that the player is currently inside an interior whose ID has been registered. To register one, enter a confirmed hospital interior while on duty and select **Register current hospital interior**. Use **Unregister current interior** to remove the current interior from the allowlist.
+
+This is an explicit user-maintained allowlist, not automatic recognition of hospital buildings. Do not register ordinary apartments, shops or other interiors. The plugin still checks the player's GPS waypoint arrival radius and that the assigned patient remains inside the deployed EMS ambulance. GTA VI hospital interior IDs and the complete handoff sequence still require in-game validation.
 
 ## Radio capability boundary
 
@@ -47,4 +55,4 @@ The SDK's own `MalicePlugins/sdk/tools/send.py` can also be used to send a singl
 
 ## Compatibility and safety
 
-This plugin is built against the SDK included in this repository. It has not yet been run on a PS5 or validated against a live GTA VI game session. The new treatment and CPR procedures use documented game natives but still require PS5 in-game verification. The generated SDK task library does not expose `TASK_PLAY_ANIM`, so no CPR animation is claimed or faked. The hospital handoff currently trusts the player's selected GPS waypoint; it does not independently identify hospital buildings or verify a hospital interior. Supply restocking is tied to that handoff action. Stretcher handling, ambulance AI and actual voice communications remain subsequent implementation tasks. Bleeding and injury labels are gameplay simulation inferred from the NPC health ratio, not anatomical diagnosis or real medical assessment. Bleeding simulation is only applied to an accepted active dispatch after patient examination. Do not interpret these labels as a complete medical diagnosis.
+This plugin is built against the SDK included in this repository. It has not yet been run on a PS5 or validated against a live GTA VI game session. Treatment and CPR procedures use documented game natives but still require PS5 in-game verification. The generated SDK task library does not expose `TASK_PLAY_ANIM`, so no CPR animation is claimed or faked. Hospital verification is only as trustworthy as the manually registered interior allowlist; it is not automatic hospital-name/building recognition. Supply restocking is tied to a successful registered-interior handoff. Stretcher handling, ambulance AI, admission/bed management, hospital treatment/discharge and actual voice communications remain subsequent implementation tasks. Bleeding and injury labels are gameplay simulation inferred from the NPC health ratio, not anatomical diagnosis or real medical assessment. Bleeding simulation is only applied to an accepted active dispatch after patient examination. Do not interpret these labels as a complete medical diagnosis.
