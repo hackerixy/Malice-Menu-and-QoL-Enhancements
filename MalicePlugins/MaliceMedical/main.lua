@@ -230,17 +230,18 @@ local function begin_patient_care(kind)
 		return malice.notify("Further treatment is not available yet. Continue monitoring the patient.")
 	end
 	care_busy = true
-	care_row:set("%s in progress", kind)
+	care_row:set(("%s in progress"):format(kind))
 	local start = malice.where()
 	local duration = kind == "CPR" and 12 or 6
 	malice.notify("%s started. Stay beside the patient.", kind)
 	malice.run(function()
 		for elapsed = 1, duration do
+			care_row:set(("%s: %d/%d sec"):format(kind, elapsed - 1, duration))
 			malice.wait(1)
 			if not on_duty or not valid_person(target) or distance(target) > 4.0
 				or malice.where():distance(start) > 1.8 then
 					care_busy = false
-					care_row:set("%s cancelled", kind)
+					care_row:set(("%s cancelled"):format(kind))
 					return malice.notify("%s cancelled: keep the patient close and remain in position.", kind)
 				end
 			if kind == "CPR" and alive(target) and not game.IS_PED_FATALLY_INJURED(target) then
@@ -288,7 +289,7 @@ local function begin_patient_care(kind)
 			end
 		end
 		care_busy = false
-		care_row:set("%s complete", kind)
+		care_row:set(("%s complete"):format(kind))
 	end)
 end
 
