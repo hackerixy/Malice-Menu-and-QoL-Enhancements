@@ -284,7 +284,7 @@ end
 
 -- people and cars: made one after another, so this waits.  They go when the plugin is switched off.
 local function spawn(kind, name, at, heading)
-	if not in_task() then error("people and cars can only be made inside malice.run", 3) end
+	if not in_task() then error("entities can only be made inside malice.run", 3) end
 	at = vec(at)
 	local z = at.z - (kind == 1 and 0.9 or 0)
 	local ticket = host.spawn(kind, name, at.x, at.y, z, heading or 0)
