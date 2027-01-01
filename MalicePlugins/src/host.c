@@ -890,9 +890,10 @@ typedef struct HostObjectSpawn {
 	float at[3], fx, fy;
 	intptr_t skip[8];
 	bool cancel;
-	_Alignas(16) uint32_t out[8];
 } HostObjectSpawn;
 static HostObjectSpawn s_object;
+static _Alignas(16) uint32_t s_object_out[16][8];
+static unsigned s_object_next_out;
 
 static void object_world(intptr_t object, float* out)
 {
@@ -984,7 +985,6 @@ static int object_make(uint64_t hash, const float* at, float heading)
 	s->ticks = s->skips = s->result = 0;
 	s->cancel = false;
 	memset(s->id, 0, sizeof s->id);
-	memset(s->out, 0, sizeof s->out);
 	ask("REQUEST_MODEL", arg, 2);
 	return 1;
 }
@@ -1056,7 +1056,9 @@ static void object_tick(void)
 			s->skip[s->skips++] = old;
 		}
 		if (s->skips == 8 && object_find(s->hash, s->at, 1000.0f, s->skip, s->skips)) goto failed;
-		int sent = object_submit(s->hash, s->at, s->fx, s->fy, s->out);
+		uint32_t* out = s_object_out[s_object_next_out++ & 15];
+		memset(out, 0, sizeof s_object_out[0]);
+		int sent = object_submit(s->hash, s->at, s->fx, s->fy, out);
 		if (sent >= 0) {
 			s->phase = 2;
 			s->ticks = 0;
