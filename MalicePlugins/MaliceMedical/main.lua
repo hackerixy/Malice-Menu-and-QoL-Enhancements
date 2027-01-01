@@ -417,6 +417,7 @@ local function accept_call()
 	set_status(2)
 	persist()
 	malice.send("malice-medical:dispatch", ("EMS-%02d"):format(unit_number), incident.ped, incident.priority)
+	broadcast_radio(("Dispatch assigned: %s | %s. Proceed to patient."):format(incident.complaint, incident.priority))
 	malice.notify("Dispatch: %s %02d assigned. %s. Proceed to the patient.", roles[role_index], unit_number, incident.priority)
 end
 
@@ -444,6 +445,9 @@ local function examine_patient()
 	if previous.bleeding == false then bleeding = false end
 	last_exam = ("%s | %s | %s | HP %d/%d"):format(
 		condition, injury, bleeding and "BLEEDING RISK" or "No active bleed indicator", hp, max_hp)
+	if incident and incident.ped == target then
+		last_exam = (incident.complaint or "Medical call") .. " | " .. last_exam
+	end
 	if not patient_records[target] then career.patients = career.patients + 1 end
 	patient_records[target] = {
 		health = hp, maximum = max_hp, condition = condition,
