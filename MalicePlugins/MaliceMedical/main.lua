@@ -182,6 +182,7 @@ local function close_shift()
 	on_duty = false
 	transmitting = false
 	offer = nil
+	set_status(6)
 	remove_incident()
 	remove_ambulance()
 	if hospital_mark then hospital_mark:remove() hospital_mark = nil end
