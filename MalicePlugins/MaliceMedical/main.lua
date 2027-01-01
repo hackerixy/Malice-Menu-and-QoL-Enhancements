@@ -384,6 +384,9 @@ local function begin_patient_care(kind)
 				record = patient_records[target] or {}
 				record.last_treatment = malice.now()
 				record.condition = "RESUSCITATED"
+				record.bleeding = false
+				record.bleed_next_tick = nil
+				record.injury = "Resuscitated; monitor closely"
 				patient_records[target] = record
 				persist()
 				malice.notify("CPR successful: patient revived. Continue monitoring and arrange transport.")
