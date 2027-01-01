@@ -51,7 +51,7 @@ void thing_cancel(void)
 }
 bool things_busy(void)
 {
-	return s_thing.phase != 0 || plugin_object_busy();
+	return s_thing.phase != 0 || s_spawn.owner == 2;
 }
 /* Never you, nor the car you are in. */
 bool thing_delete(const uint64_t id[2])
