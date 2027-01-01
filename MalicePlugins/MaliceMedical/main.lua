@@ -765,9 +765,9 @@ local function accept_call()
 	malice.notify("Dispatch: %s %02d assigned. %s. Proceed to the patient.", roles[role_index], unit_number, incident.priority)
 end
 
-local function examine_patient()
+local function examine_patient(target_override)
 	if not on_duty then return malice.notify("Go on duty first.") end
-	local target = incident and incident.ped
+	local target = target_override or (incident and incident.ped)
 	if not alive(target) then
 		local nearby = injured_people(8)
 		target = nearby[1] and nearby[1].ped
@@ -920,13 +920,13 @@ local function nearest_care_target()
 	return nearest
 end
 
-local function begin_patient_care(kind)
+local function begin_patient_care(kind, target_override)
 	if not on_duty then return malice.notify("Go on duty first.") end
 	if care_busy then return malice.notify("A patient-care procedure is already in progress.") end
 	if kind == "CPR" and not certified(2) then return malice.notify("Resuscitation certification required. Earn 100 XP and enroll in Career.") end
 	if kind == "CPR" and career.cpr_kits <= 0 then return malice.notify("No CPR kits left. Restock at a hospital handoff.") end
 	if kind ~= "CPR" and career.trauma_kits <= 0 then return malice.notify("No trauma kits left. Restock at a hospital handoff.") end
-	local target = nearest_care_target()
+	local target = target_override or nearest_care_target()
 	if not target then return malice.notify("No patient close enough for treatment.") end
 	if distance(target) > 3.0 then return malice.notify("Move within 3 metres of the patient.") end
 
@@ -1995,6 +1995,9 @@ local function ems_build_pages()
 		end),
 		ems_action("Deploy backup medical team", deploy_backup_medics, function() return ("%d/4 CREW"):format(#crew) end),
 		ems_action("Crew respond to active patient", stage_crew_at_patient),
+		ems_action("Nurse: assess active patient", function() local p = incident and incident.ped or last_examined_patient; order_medical_staff(2, p, "Nurse", "assess") end),
+		ems_action("Doctor: treat active patient", function() local p = incident and incident.ped or last_examined_patient; order_medical_staff(1, p, "Doctor", "treat") end),
+		ems_action("Request patient BP / oxygen monitor", request_patient_vitals),
 		ems_action("Locate existing hospital gurney", locate_existing_gurney),
 		ems_action("Clear gurney GPS marker", clear_gurney_marker),
 		ems_action("Cycle ambulance lights / siren", cycle_siren, function() return ({"OFF", "LIGHTS", "LIGHTS + SIREN"})[siren_mode + 1] end),
@@ -2194,8 +2197,276 @@ malice.on("malice-medical:dispatch", function(unit, patient, priority)
 	end
 end)
 
+
+-- ---- Aim-at-patient interaction and field medical team ----
+-- The prompt is attached to the aimed-at injured NPC. All vitals shown here are
+-- gameplay estimates derived from GTA health, not real clinical measurements.
+local patient_interaction_open = false
+local patient_interaction_target
+local patient_interaction_selected = 1
+local patient_interaction_actions = {}
+local patient_interaction_panel = malice.panel(0.655, 0.49, 0.33, 0.31, {
+	hidden = true, color = 0x0b1118, alpha = 0.96, round = 16
+})
+local patient_interaction_header = malice.panel(0.655, 0.49, 0.33, 0.055, {
+	hidden = true, color = 0x176b86, alpha = 1, round = 16
+})
+local patient_interaction_title = malice.text("", 0.67, 0.503, {
+	size = 25, color = 0xffffff, font = "heavy", outline = true
+})
+local patient_interaction_rows = {}
+for i = 1, 5 do
+	patient_interaction_rows[i] = malice.text("", 0.675, 0.565 + (i - 1) * 0.041, {
+		size = 21, color = 0xffffff, outline = true
+	})
+end
+local patient_interaction_footer = malice.text("UP/DOWN SELECT   X CONFIRM   O CLOSE", 0.67, 0.765, {
+	size = 16, color = 0xcbd4dc, outline = true
+})
+local patient_aim_hint = malice.text("", 0.5, 0.84, {
+	size = 22, color = 0x8fe6ff, align = "center", outline = true
+})
+local patient_monitor_panel = malice.panel(0.69, 0.70, 0.29, 0.20, {
+	hidden = true, color = 0x071018, alpha = 0.92, round = 14
+})
+local patient_monitor_header = malice.panel(0.69, 0.70, 0.29, 0.045, {
+	hidden = true, color = 0x176b86, alpha = 1, round = 14
+})
+local patient_monitor_title = malice.text("", 0.705, 0.708, {
+	size = 20, color = 0xffffff, font = "heavy", outline = true
+})
+local patient_monitor_lines = {}
+for i = 1, 3 do
+	patient_monitor_lines[i] = malice.text("", 0.705, 0.755 + (i - 1) * 0.041, {
+		size = 18, color = 0xdce8ee, outline = true
+	})
+end
+
+local function aimed_injured_patient()
+	if not on_duty then return nil end
+	local target = malice.aimed_at()
+	if not valid_person(target) or distance(target) > 10.0 then return nil end
+	local hp, max_hp = health_of(target)
+	local down = game.IS_ENTITY_DEAD(target) or game.IS_PED_FATALLY_INJURED(target)
+		or game.IS_PED_DEAD_OR_DYING(target, false)
+	if down or (hp and max_hp and hp < max_hp) then return target end
+	return nil
+end
+
+local function patient_vitals_estimate(target)
+	if not valid_person(target) then return nil end
+	local hp, max_hp = health_of(target)
+	if not hp or not max_hp or max_hp <= 0 then return nil end
+	local ratio = math.max(0, math.min(1, hp / max_hp))
+	local systolic = math.floor(70 + ratio * 50 + 0.5)
+	local oxygen = math.floor(75 + ratio * 25 + 0.5)
+	local condition = ratio <= 0.25 and "CRITICAL" or ratio <= 0.50 and "URGENT"
+		or ratio <= 0.75 and "ROUTINE" or "STABLE"
+	return hp, max_hp, systolic, oxygen, condition, ratio
+end
+
+local function patient_interaction_draw()
+	if not patient_interaction_open then return end
+	local target = patient_interaction_target
+	if not valid_person(target) then
+		patient_interaction_open = false
+		patient_interaction_panel:show(false)
+		patient_interaction_header:show(false)
+		return
+	end
+	local hp, max_hp, _, _, condition = patient_vitals_estimate(target)
+	patient_interaction_title:set("PATIENT CARE  |  %s", condition or "ASSESS")
+	for i = 1, 5 do
+		local action = patient_interaction_actions[i]
+		local prefix = i == patient_interaction_selected and "> " or "  "
+		patient_interaction_rows[i]:set("%s%s", prefix, action and action.label or "")
+		patient_interaction_rows[i]:color(i == patient_interaction_selected and 0x8fe6ff or 0xffffff)
+	end
+	patient_interaction_panel:show(true)
+	patient_interaction_header:show(true)
+	patient_interaction_footer:set("UP/DOWN SELECT   X CONFIRM   O CLOSE")
+end
+
+local function patient_interaction_close()
+	patient_interaction_open = false
+	patient_interaction_target = nil
+	patient_interaction_panel:show(false)
+	patient_interaction_header:show(false)
+	patient_interaction_title:set("")
+	patient_interaction_footer:set("")
+	for _, row in ipairs(patient_interaction_rows) do row:set("") end
+	pad.take()
+end
+
+local function order_medical_staff(index, target, role, task)
+	if not on_duty then return malice.notify("Go on duty first.") end
+	if not valid_person(target) then return malice.notify("No valid patient selected.") end
+	local member = crew[index]
+	if not alive(member) then
+		return malice.notify("%s is not available. Deploy or restore the EMS crew first.", role)
+	end
+	malice.run(function()
+		if game.IS_PED_IN_ANY_VEHICLE(member, false, false, false) then
+			game.TASK_LEAVE_ANY_VEHICLE(member, 0, 0)
+			malice.wait_until(function()
+				return not alive(member) or not game.IS_PED_IN_ANY_VEHICLE(member, false, false, false)
+			end, 8)
+		end
+		if not alive(member) or not valid_person(target) then return end
+		game.TASK_GO_TO_ENTITY(member, target, -1, 1.6, 1.0)
+		local arrived = malice.wait_until(function()
+			return not alive(member) or not valid_person(target)
+				or malice.where(member):distance(malice.where(target)) <= 2.0
+		end, 20)
+		if not arrived or not alive(member) or not valid_person(target) then
+			return malice.notify("%s could not reach the patient.", role)
+		end
+		game.TASK_STAND_STILL(member, 12000)
+		if task == "assess" then
+			local _, _, bp, oxygen, condition = patient_vitals_estimate(target)
+			malice.notify("%s assessment: %s | SIM BP %d/%d | SIM SpO2 %d%%. Gameplay estimates only.",
+				role, condition or "UNKNOWN", bp or 0, math.max(40, (bp or 0) - 30), oxygen or 0)
+		elseif task == "treat" then
+			local hp, max_hp = health_of(target)
+			if not hp or not max_hp or hp <= 0 then
+				return malice.notify("Doctor: patient needs CPR / emergency resuscitation.")
+			end
+			if career.trauma_kits <= 0 then return malice.notify("No trauma kits available for doctor treatment.") end
+			local restored = math.min(max_hp, hp + math.max(10, math.floor(max_hp * 0.12)))
+			game.SET_ENTITY_HEALTH(target, restored, malice.me(), false, false)
+			local actual = health_of(target)
+			if actual and actual > hp then
+				career.trauma_kits = math.max(0, career.trauma_kits - 1)
+				local record = patient_records[target] or {}
+				record.last_treatment = malice.now()
+				record.condition = "CREW TREATED"
+				record.injury = "Doctor crew treatment recorded; reassess"
+				patient_records[target] = record
+				persist()
+				malice.notify("Doctor treatment complete. Patient HP %d/%d. Continue monitoring / transport as needed.", actual, max_hp)
+			else
+				malice.notify("Doctor could not improve the patient's gameplay health.")
+			end
+		end
+	end)
+end
+
+local function open_patient_interaction(target)
+	if not on_duty or not valid_person(target) then return end
+	local hp, max_hp, _, _, condition = patient_vitals_estimate(target)
+	local fatal = game.IS_ENTITY_DEAD(target) or game.IS_PED_FATALLY_INJURED(target)
+		or game.IS_PED_DEAD_OR_DYING(target, false)
+	local critical = fatal or (hp and max_hp and hp / max_hp <= 0.25)
+	patient_interaction_target = target
+	patient_interaction_actions = {
+		{label = "ASSESS PATIENT", run = function() examine_patient(target) end},
+		{label = critical and "EMERGENCY STABILIZATION" or "ROUTINE INJECTION + CLEAR", run = function()
+			if critical then begin_patient_care("Field treatment", target)
+			else begin_patient_care("Simulated injection", target) end
+		end},
+		{label = fatal and "CPR / RESUSCITATION" or "CPR (NOT INDICATED)", run = function()
+			if fatal then begin_patient_care("CPR", target)
+			else malice.notify("CPR not indicated: patient is responsive. Continue assessment and treatment.") end
+		end},
+		{label = "NURSE: CHECK PATIENT / VITALS", run = function() order_medical_staff(2, target, "Nurse", "assess") end},
+		{label = "DOCTOR: ASSESS + TREAT", run = function() order_medical_staff(1, target, "Doctor", "treat") end},
+	}
+	patient_interaction_selected = 1
+	patient_interaction_open = true
+	patient_interaction_draw()
+	malice.sound("good")
+end
+
+local function patient_interaction_button(name)
+	if not patient_interaction_open then return false end
+	if name == "up" then
+		patient_interaction_selected = (patient_interaction_selected - 2) % #patient_interaction_actions + 1
+	elseif name == "down" then
+		patient_interaction_selected = patient_interaction_selected % #patient_interaction_actions + 1
+	elseif name == "circle" or name == "left" then
+		patient_interaction_close()
+		return true
+	elseif name == "cross" then
+		local action = patient_interaction_actions[patient_interaction_selected]
+		if action and action.run then
+			local ok, err = pcall(action.run)
+			if not ok then malice.log("EMS patient action failed: %s", tostring(err)); malice.notify("Patient action failed. Check plugin log.") end
+		end
+		patient_interaction_close()
+		return true
+	end
+	patient_interaction_draw()
+	return true
+end
+
+local function update_patient_monitor()
+	local active = on_duty and incident and incident.stage == "Transporting" and alive(incident.ped)
+	if not active then
+		patient_monitor_panel:show(false)
+		patient_monitor_header:show(false)
+		patient_monitor_title:set("")
+		for _, line in ipairs(patient_monitor_lines) do line:set("") end
+		return
+	end
+	local hp, max_hp, bp, oxygen, condition, ratio = patient_vitals_estimate(incident.ped)
+	if not hp then return end
+	patient_monitor_title:set("AMBULANCE MONITOR  |  %s", condition)
+	patient_monitor_lines[1]:set("GAME HEALTH  %d/%d  (%d%%)", hp, max_hp, math.floor(ratio * 100))
+	patient_monitor_lines[2]:set("SIM BP  %d/%d mmHg", bp, math.max(40, bp - 30))
+	patient_monitor_lines[3]:set("SIM SpO2  %d%%  |  GAME ESTIMATE", oxygen)
+	patient_monitor_panel:show(true)
+	patient_monitor_header:show(true)
+end
+
+local function request_patient_vitals()
+	local target = incident and incident.ped or patient_interaction_target or last_examined_patient
+	if not valid_person(target) then return malice.notify("No active patient to monitor.") end
+	local hp, max_hp, bp, oxygen, condition, ratio = patient_vitals_estimate(target)
+	if not hp then return malice.notify("Patient gameplay health is unavailable.") end
+	malice.notify("PATIENT MONITOR | %s | HP %d/%d (%.0f%%) | SIM BP %d/%d | SIM SpO2 %d%%. These are gameplay estimates, not real vitals.",
+		condition, hp, max_hp, ratio * 100, bp, math.max(40, bp - 30), oxygen)
+end
+
+malice.every(0.35, function()
+	if not on_duty then
+		patient_aim_hint:set("")
+		patient_interaction_panel:show(false)
+		patient_interaction_header:show(false)
+		patient_monitor_panel:show(false)
+		patient_monitor_header:show(false)
+		return
+	end
+	if patient_interaction_open then
+		patient_aim_hint:set("")
+		patient_interaction_draw()
+	else
+		local target = aimed_injured_patient()
+		if target and not ems_ui_open and not radio_prompt_open and not call_screen_open then
+			patient_aim_hint:set("EMS PATIENT  |  X INTERACT")
+		else
+			patient_aim_hint:set("")
+		end
+	end
+	update_patient_monitor()
+end)
+
 -- Dispatch offer controls and radio PTT use the controller without opening a menu.
 malice.on("button", function(name)
+	if patient_interaction_open then
+		if name == "up" or name == "down" or name == "cross" or name == "circle" or name == "left" then
+			patient_interaction_button(name)
+			pad.take("up", "down", "cross", "circle", "left")
+		end
+		return
+	end
+	if name == "cross" and on_duty and not ems_ui_open and not radio_prompt_open then
+		local target = aimed_injured_patient()
+		if target then
+			open_patient_interaction(target)
+			pad.take("up", "down", "cross", "circle", "left")
+			return
+		end
+	end
 	if call_screen_open then
 		if (name == "l3" or name == "triangle") and pad.down("l3") and pad.down("triangle") then
 			local now = malice.now()
@@ -2453,6 +2724,16 @@ malice.on("unload", function()
 	radio_prompt_title:remove()
 	radio_prompt_footer:remove()
 	for _, row in ipairs(radio_prompt_rows) do row:remove() end
+	patient_interaction_panel:remove()
+	patient_interaction_header:remove()
+	patient_interaction_title:remove()
+	patient_interaction_footer:remove()
+	for _, row in ipairs(patient_interaction_rows) do row:remove() end
+	patient_aim_hint:remove()
+	patient_monitor_panel:remove()
+	patient_monitor_header:remove()
+	patient_monitor_title:remove()
+	for _, line in ipairs(patient_monitor_lines) do line:remove() end
 end)
 
 malice.notify("Malice Medical loaded. X: EMS menu | L3 + Triangle: call details | D-pad Right: on-screen radio prompts | L1 + face: quick calls.")
