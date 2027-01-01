@@ -524,11 +524,37 @@ local function allocate_hospital_bed(patient)
 	return nil
 end
 
+local function select_hospital_patient(index)
+	local patient = hospital_beds[index]
+	if not patient or not alive(patient) then return malice.notify("ED bed %d is empty or unavailable.", index) end
+	if hospital_transfer_busy or hospital_treatment_busy or hospital_assessment_busy then
+		return malice.notify("Finish the current patient procedure before switching ED patients.")
+	end
+	hospital_patient = patient
+	hospital_patient_bed = index
+	local record = patient_records[patient] or {}
+	local hp, max_hp = health_of(patient)
+	if hospital_patient_row then
+		hospital_patient_row:set(("Bed %d | %s | %s"):format(index, record.hospital_stage or "ADMITTED", hp and ("%d/%d HP"):format(hp, max_hp) or "Vitals unavailable"))
+	end
+	update_hospital_beds_row()
+	malice.notify("Selected ED bed %d. Patient-care actions now target this patient.", index)
+end
+
 local function release_hospital_bed(patient)
 	for index, occupant in ipairs(hospital_beds) do
 		if occupant == patient then hospital_beds[index] = false end
 	end
-	if hospital_patient == patient then hospital_patient_bed = nil end
+	if hospital_patient == patient then
+		hospital_patient, hospital_patient_bed = nil, nil
+		for index, occupant in ipairs(hospital_beds) do
+			if occupant and alive(occupant) then hospital_patient, hospital_patient_bed = occupant, index break end
+		end
+		if hospital_patient_row then
+			if hospital_patient then hospital_patient_row:set(("Bed %d selected | %s"):format(hospital_patient_bed, (patient_records[hospital_patient] or {}).hospital_stage or "ADMITTED"))
+			else hospital_patient_row:set("No admitted patient") end
+		end
+	end
 	update_hospital_beds_row()
 end
 
@@ -538,9 +564,8 @@ local function reconcile_hospital_beds()
 		if occupant and not alive(occupant) then
 			hospital_beds[index] = false
 			if hospital_patient == occupant then
-				hospital_patient = nil
-				hospital_patient_bed = nil
-				if hospital_patient_row then hospital_patient_row:set("Admitted patient unavailable") end
+				hospital_patient, hospital_patient_bed = nil, nil
+				if hospital_patient_row then hospital_patient_row:set("Selected patient unavailable") end
 			end
 			changed = true
 		end
@@ -552,10 +577,15 @@ local function reconcile_hospital_beds()
 			for index, occupant in ipairs(hospital_beds) do
 				if occupant == hospital_patient then hospital_patient_bed = index break end
 			end
-			if not hospital_patient_bed then
-				local free = allocate_hospital_bed(hospital_patient)
-				hospital_patient_bed = free
+		end
+	end
+	if not hospital_patient then
+		for index, occupant in ipairs(hospital_beds) do
+			if occupant and alive(occupant) then
+				hospital_patient, hospital_patient_bed = occupant, index
+				if hospital_patient_row then hospital_patient_row:set(("Bed %d selected | %s"):format(index, (patient_records[occupant] or {}).hospital_stage or "ADMITTED")) end
 				changed = true
+				break
 			end
 		end
 	end
@@ -565,9 +595,6 @@ end
 local function complete_hospital_handoff()
 	if not on_duty then return malice.notify("Go on duty first.") end
 	if hospital_transfer_busy then return malice.notify("Patient transfer is already in progress.") end
-	if hospital_patient and alive(hospital_patient) then
-		return malice.notify("The current ED bed is occupied. Complete treatment and discharge before admitting another patient.")
-	end
 	if not incident or incident.stage ~= "Transporting" or not alive(incident.ped) then
 		return malice.notify("No living patient is ready for hospital handoff.")
 	end
@@ -626,6 +653,7 @@ local function complete_hospital_handoff()
 		hospital_patient = patient
 		hospital_patient_bed = bed_index
 		update_hospital_beds_row()
+		if hospital_patient_row then hospital_patient_row:set(("Bed %d | ADMITTED | Awaiting treatment"):format(bed_index)) end
 		career.handoffs = career.handoffs + 1
 		career.admissions = career.admissions + 1
 		career.trauma_kits = math.min(6, career.trauma_kits + 2)
@@ -827,6 +855,24 @@ hospital_sites_row = menu.info("Hospital registry", "Registered hospital interio
 menu.button("Complete hospital patient handoff", complete_hospital_handoff)
 hospital_patient_row = menu.info("Hospital patient", hospital_patient and "Admitted" or "No admitted patient")
 hospital_beds_row = menu.info("Emergency department beds", "ED beds: 0/3 occupied | Active patient bed: none")
+menu.button("Select ED bed 1", function() select_hospital_patient(1) end)
+menu.button("Select ED bed 2", function() select_hospital_patient(2) end)
+menu.button("Select ED bed 3", function() select_hospital_patient(3) end)
+menu.button("Reassess selected ED patient", function()
+	if not on_duty then return malice.notify("Go on duty first.") end
+	local patient = hospital_patient
+	if not alive(patient) then return malice.notify("Select a living admitted patient first.") end
+	local hp, max_hp = health_of(patient)
+	if not hp then return malice.notify("Patient vitals are unavailable.") end
+	local record = patient_records[patient] or {}
+	local ratio = hp / max_hp
+	local condition = ratio <= 0.25 and "CRITICAL" or ratio <= 0.50 and "URGENT" or ratio <= 0.75 and "ROUTINE" or "STABLE"
+	record.last_ed_reassessment = malice.now()
+	record.health, record.max_health, record.ed_condition = hp, max_hp, condition
+	patient_records[patient] = record
+	if hospital_patient_row then hospital_patient_row:set(("Bed %d | %s | %d/%d HP"):format(hospital_patient_bed or 0, condition, hp, max_hp)) end
+	malice.notify("ED reassessment: %s | %d/%d health.", condition, hp, max_hp)
+end)
 menu.button("Begin hospital treatment", begin_hospital_treatment)
 menu.button("Run discharge assessment", begin_discharge_assessment)
 menu.button("Discharge cleared patient", discharge_hospital_patient)
