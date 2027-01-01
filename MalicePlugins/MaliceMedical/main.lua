@@ -23,8 +23,8 @@ local career = {
 	examinations = math.max(0, math.tointeger(saved.examinations) or 0),
 	patients = math.max(0, math.tointeger(saved.patients) or 0),
 }
-local role_index = math.tointeger(saved.role) or 1
-local channel_index = math.tointeger(saved.channel) or 1
+local role_index = math.max(1, math.min(#roles, math.tointeger(saved.role) or 1))
+local channel_index = math.max(1, math.min(#channels, math.tointeger(saved.channel) or 1))
 local status_index = 1
 local unit_number = math.max(1, math.tointeger(saved.unit) or 1)
 local on_duty = false
@@ -176,6 +176,7 @@ local function examine_patient()
 		or ratio <= 0.50 and "SERIOUS"
 		or ratio <= 0.75 and "MODERATE" or "MINOR"
 	last_exam = ("%s | Health %d/%d"):format(condition, hp, max_hp)
+	if not patient_records[target] then career.patients = career.patients + 1 end
 	patient_records[target] = {
 		health = hp, maximum = max_hp, condition = condition,
 		examined_at = malice.now(),
@@ -284,8 +285,8 @@ malice.every(1, function()
 		set_status(1)
 		malice.notify("Dispatch: patient is no longer available. Incident closed.")
 	end
-	stats_row:set(("Shifts %d | Calls %d | Exams %d"):format(
-		career.shifts, career.calls, career.examinations))
+	stats_row:set(("Shifts %d | Calls %d | Patients %d | Exams %d"):format(
+		career.shifts, career.calls, career.patients, career.examinations))
 end)
 
 malice.on("unload", function()
