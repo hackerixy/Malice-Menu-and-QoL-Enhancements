@@ -179,8 +179,9 @@ local function examine_patient()
 	local injury = ratio <= 0.25 and "Major trauma suspected"
 		or ratio <= 0.50 and "Significant injury suspected"
 		or ratio <= 0.75 and "Minor injury suspected" or "Stable / monitor"
-	local bleeding = ratio <= 0.35
 	local previous = patient_records[target] or {}
+	local bleeding = previous.bleeding == false and false or ratio <= 0.35
+	if previous.bleeding == false then bleeding = false end
 	last_exam = ("%s | %s | %s | HP %d/%d"):format(
 		condition, injury, bleeding and "BLEEDING RISK" or "No active bleed indicator", hp, max_hp)
 	if not patient_records[target] then career.patients = career.patients + 1 end
