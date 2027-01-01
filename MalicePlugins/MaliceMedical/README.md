@@ -8,6 +8,7 @@ A standalone EMS job plugin for Malice Menu, written for the Malice Lua 5.4 plug
 - On-duty / off-duty lifecycle and saved shift statistics.
 - EMT, Paramedic and Medical Supervisor role selection.
 - Unit status and radio channel selection.
+- Canned radio transmissions, inbound radio log and inter-plugin unit/dispatch/patient/handoff events for other local Malice plugins.
 - EMS radio HUD with L1 push-to-talk state indicator and local confirmation tones.
 - Dispatch offers based on nearby NPCs with reduced health.
 - EMS ambulance deployment, map marker, patient loading into an available passenger seat and transport status.
@@ -25,7 +26,7 @@ A standalone EMS job plugin for Malice Menu, written for the Malice Lua 5.4 plug
 
 ## Radio capability boundary
 
-The SDK exposes controller button state, local plugin sounds and plugin-to-plugin events. It does **not** expose a documented microphone capture, voice encoder or online voice-channel transport API. The current PTT is therefore a local transmit-state indicator with confirmation tones; it is not live two-way voice. Inter-plugin radio message routing can be added for other local Malice plugins, but that does not create network voice.
+The SDK exposes controller button state, local plugin sounds and plugin-to-plugin events. It does **not** expose a documented microphone capture, voice encoder or online voice-channel transport API. The current PTT is therefore a local transmit-state indicator with confirmation tones; it is not live two-way voice. Canned radio messages and event notifications are routed through the SDK's local plugin-to-plugin event bus when another plugin subscribes. This is not a network dispatch service or live voice.
 
 ## Installation
 
