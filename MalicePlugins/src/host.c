@@ -90,6 +90,10 @@ static void pool_take(size_t place)
 	s_game.log(-1, line, (size_t)(to - line));
 }
 #endif
+static bool host_busy(void)
+{
+	return s_maker.slot >= 0 || s_object.phase != 0 || s_object.result != 0;
+}
 static void host_stop(bool give)
 {
 	char* p = s_pool;
@@ -1625,6 +1629,6 @@ __attribute__((visibility("default"), used)) const HostTable* host_entry(void)
 	static HostTable t; /* filled in here: nothing for the loader to relocate that could be forgotten */
 	t = (HostTable){HOST_VERSION, host_start, host_load,   host_unload, host_tick, host_state,   host_error,
 	                host_memory,  heap_left,  menu_get,    menu_drop,   s_row,     host_take, s_text, host_hidden,
-	                host_wants,   menu_give,  s_panel,     &s_panels, host_stop};
+	                host_wants,   menu_give,  s_panel,     &s_panels, host_stop, host_busy};
 	return &t;
 }
