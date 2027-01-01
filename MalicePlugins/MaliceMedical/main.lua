@@ -600,6 +600,7 @@ local function release_hospital_bed(patient)
 			if hospital_patient then hospital_patient_row:set(("Bed %d selected | %s"):format(hospital_patient_bed, (patient_records[hospital_patient] or {}).hospital_stage or "ADMITTED"))
 			else hospital_patient_row:set("No admitted patient") end
 		end
+		update_hospital_history_row(hospital_patient)
 	end
 	update_hospital_beds_row()
 end
@@ -630,6 +631,7 @@ local function reconcile_hospital_beds()
 			if occupant and alive(occupant) then
 				hospital_patient, hospital_patient_bed = occupant, index
 				if hospital_patient_row then hospital_patient_row:set(("Bed %d selected | %s"):format(index, (patient_records[occupant] or {}).hospital_stage or "ADMITTED")) end
+				update_hospital_history_row(occupant)
 				changed = true
 				break
 			end
