@@ -378,6 +378,7 @@ local function load_patient()
 	end
 	local target = incident and incident.ped
 	if not alive(target) then return malice.notify("No active patient to load.") end
+	if stretcher_patient == target then return malice.notify("Patient is on the physical stretcher. Use Load stretcher into ambulance.") end
 	if distance(target) > 5.0 or malice.where(ambulance):distance(malice.where(target)) > 7.0 then
 		return malice.notify("Bring the ambulance within 5 metres of the patient.")
 	end
