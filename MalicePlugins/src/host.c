@@ -880,10 +880,212 @@ static bool gone(const uint64_t id[2])
 {
 	return !(ask("DOES_ENTITY_EXIST", id, 2) & 0xff);
 }
+
+/* Object creation uses the same verified engine queue as Malice Menu's Object Spooner.
+ * These build-specific offsets and the request layout are shared with hook_object.inc. */
+typedef struct HostObjectCallbacks { uint64_t none[16]; } HostObjectCallbacks;
+typedef struct HostObjectSpawn {
+	int phase, ticks, skips, result;
+	uint64_t hash, id[2];
+	float at[3], fx, fy;
+	intptr_t skip[8];
+	bool cancel;
+	_Alignas(16) uint32_t out[8];
+} HostObjectSpawn;
+static HostObjectSpawn s_object;
+
+static void object_world(intptr_t object, float* out)
+{
+	const float* at = (const float*)(object + 0x70);
+	const int16_t* sector = (const int16_t*)(object + 0x7c);
+	out[0] = at[0] + (float)sector[0] * 32.0f;
+	out[1] = at[1] + (float)sector[1] * 32.0f;
+	out[2] = at[2];
+}
+static intptr_t object_find(uint64_t hash, const float* at, float range, const intptr_t* skip, int skips)
+{
+	uintptr_t game = (uintptr_t)s_game.base;
+	uint8_t* pool = *(uint8_t**)(game + 0xdc08000);
+	if (!pool) return 0;
+	uint8_t* base = *(uint8_t**)pool;
+	uint32_t stride = *(uint32_t*)(pool + 8), capacity = *(uint32_t*)(pool + 0xc);
+	uint32_t live = *(uint32_t*)(pool + 0x28);
+	uint32_t* slots = *(uint32_t**)(pool + 0x20);
+	if (!base || !slots || !live || capacity >= 0x40000) return 0;
+	intptr_t best = 0;
+	float near = range * range;
+	for (uint32_t i = 0; i < capacity; ++i) {
+		if (~slots[i] & live) continue;
+		intptr_t object = (intptr_t)(base + (uintptr_t)stride * i);
+		uint8_t* model = *(uint8_t**)(object + 0x20);
+		if (!model || *(uint64_t*)(model + 0x60) != hash) continue;
+		bool skipped = false;
+		for (int k = 0; k < skips; ++k) skipped |= skip[k] == object;
+		if (skipped) continue;
+		float p[3];
+		object_world(object, p);
+		float x = p[0] - at[0], y = p[1] - at[1], d = x * x + y * y;
+		if (d < near) near = d, best = object;
+	}
+	return best;
+}
+static int object_submit(uint64_t hash, const float* at, float fx, float fy, void* out)
+{
+	static _Alignas(32) uint8_t request[0x100];
+	static _Alignas(16) uint8_t none[16];
+	uintptr_t game = (uintptr_t)s_game.base;
+	uintptr_t manager = *(uintptr_t*)(game + 0xd61ba00);
+	if (!manager || *(uint32_t*)(manager + 0x18) == *(uint32_t*)(manager + 0x1c)) return -2;
+	memset(request, 0, sizeof request);
+	memset(none, 0, sizeof none);
+	const float matrix[16] = {fy, -fx, 0, 0, fx, fy, 0, 0, 0, 0, 1, 0, at[0], at[1], at[2], 0};
+	memcpy(request + 0x10, matrix, sizeof matrix);
+	request[0x50] = 2;
+	*(uint32_t*)(request + 0x54) = 0x3fffff;
+	*(uint32_t*)(request + 0x58) = 0xffffffff;
+	*(uint32_t*)(request + 0x5c) = 0x3fffff;
+	*(uint64_t*)(request + 0x60) = hash;
+	*(uint32_t*)(request + 0x68) = 0x1ffff;
+	*(uint32_t*)(request + 0x70) = 5;
+	*(float*)(request + 0x78) = 1.0f;
+	uint32_t script_id = 0;
+	((void (*)(uint32_t*))(game + 0x141750))(&script_id);
+	*(uint32_t*)(request + 0x7c) = script_id;
+	memset(request + 0x88, 0xff, 16);
+	*(uint64_t*)(request + 0x98) = UINT64_C(0xdffffffff);
+	*(uint16_t*)(request + 0xa1) = 0x821;
+	*(uint16_t*)(request + 0xb8) = 1;
+	return ((int (*)(uintptr_t, void*, int, void*, void*, int, HostObjectCallbacks))(game + 0x17a1cb0))(
+	    manager, request, 0, none, out, 0, (HostObjectCallbacks){{0}});
+}
+static void object_heading(float heading, float* fx, float* fy)
+{
+	const float pi = 3.14159265f, half = 1.57079633f;
+	float a = -heading * 0.01745329252f;
+	while (a > pi) a -= 2.0f * pi;
+	while (a < -pi) a += 2.0f * pi;
+	float sign = 1.0f;
+	if (a > half) a = pi - a, sign = -1.0f;
+	else if (a < -half) a = -pi - a, sign = -1.0f;
+	float q = a * a, q2 = q * q;
+	*fx = a * (1.0f - q / 6.0f + q2 / 120.0f - q2 * q / 5040.0f);
+	*fy = sign * (1.0f - q / 2.0f + q2 / 24.0f - q2 * q / 720.0f);
+}
+static int object_make(uint64_t hash, const float* at, float heading)
+{
+	HostObjectSpawn* s = &s_object;
+	if (s->phase || s->result) return 0;
+	uint64_t arg[2] = {hash, 0};
+	if (!(ask("IS_MODEL_VALID", arg, 1) & 0xff) || !(ask("_IS_MODEL_AN_OBJECT", arg, 1) & 0xff)) return -1;
+	s->hash = hash;
+	memcpy(s->at, at, sizeof s->at);
+	object_heading(heading, &s->fx, &s->fy);
+	s->phase = 1;
+	s->ticks = s->skips = s->result = 0;
+	s->cancel = false;
+	memset(s->id, 0, sizeof s->id);
+	memset(s->out, 0, sizeof s->out);
+	ask("REQUEST_MODEL", arg, 2);
+	return 1;
+}
+static bool object_delete(const uint64_t id[2])
+{
+	uintptr_t game = (uintptr_t)s_game.base;
+	intptr_t body = ((intptr_t (*)(const uint64_t*))(game + 0x05c6ca0))(id);
+	if (!body) return false;
+	uint8_t type = *(uint8_t*)(body + 0x30);
+	if (type == 2 || type == 3) return false;
+	((void (*)(intptr_t))(game + 0x2707b70))(body);
+	return true;
+}
+static void object_cancel(void)
+{
+	HostObjectSpawn* s = &s_object;
+	s->cancel = true;
+	if (s->phase == 1) {
+		uint64_t arg[1] = {s->hash};
+		ask("SET_MODEL_AS_NO_LONGER_NEEDED", arg, 1);
+		s->phase = 0;
+		s->result = 0;
+	} else if (!s->phase) {
+		if (s->result > 0) object_delete(s->id);
+		s->result = 0;
+	}
+}
+static int object_made(uint64_t out[2])
+{
+	HostObjectSpawn* s = &s_object;
+	if (!s->result) return 0;
+	int result = s->result;
+	if (result > 0) out[0] = s->id[0], out[1] = s->id[1];
+	s->result = 0;
+	memset(s->id, 0, sizeof s->id);
+	return result;
+}
+static void object_tick(void)
+{
+	HostObjectSpawn* s = &s_object;
+	if (!s->phase) return;
+	uint64_t arg[2] = {s->hash, 0};
+	if (s->cancel && s->phase == 1) {
+		ask("SET_MODEL_AS_NO_LONGER_NEEDED", arg, 1);
+		s->phase = 0;
+		return;
+	}
+	++s->ticks;
+	if (s->phase == 1) {
+		if (!(ask("HAS_MODEL_LOADED", arg, 1) & 0xff)) {
+			if (s->ticks % 30 == 0) ask("REQUEST_MODEL", arg, 2);
+			if (s->ticks < 180) return;
+			goto failed;
+		}
+		s->skips = 0;
+		while (s->skips < 8) {
+			intptr_t old = object_find(s->hash, s->at, 1000.0f, s->skip, s->skips);
+			if (!old) break;
+			s->skip[s->skips++] = old;
+		}
+		if (s->skips == 8 && object_find(s->hash, s->at, 1000.0f, s->skip, s->skips)) goto failed;
+		int sent = object_submit(s->hash, s->at, s->fx, s->fy, s->out);
+		if (sent >= 0) {
+			s->phase = 2;
+			s->ticks = 0;
+			return;
+		}
+		if (s->ticks < 180) return;
+		goto failed;
+	}
+	{
+		intptr_t object = object_find(s->hash, s->at, 3.0f, s->skip, s->skips);
+		if (object) {
+			uintptr_t game = (uintptr_t)s_game.base;
+			((void (*)(intptr_t, uint64_t*, int))(game + 0x0740400))(object, s->id, 2);
+			if (s->id[0] || s->id[1]) {
+				uint64_t ground[4] = {s->id[0], s->id[1], 0, 0}, result[4] = {0};
+				s_game.call(game + 0x6b3a5c0, ground, 4, result);
+				ask("SET_MODEL_AS_NO_LONGER_NEEDED", arg, 1);
+				s->phase = 0;
+				if (s->cancel) {
+					object_delete(s->id);
+					memset(s->id, 0, sizeof s->id);
+				} else s->result = 1;
+				return;
+			}
+		}
+		if (s->ticks < 300) return;
+	}
+failed:
+	ask("SET_MODEL_AS_NO_LONGER_NEEDED", arg, 1);
+	s->phase = 0;
+	if (s->cancel) s->result = 0;
+	else s->result = -1;
+}
+
 static void maker_tick(void)
 {
+	object_tick();
 	uint64_t id[2] = {0};
-	int made = s_maker.slot >= 0 ? s_game.made(id) : 0;
+	int made = s_maker.slot >= 0 ? (s_maker.kind == 2 ? object_made(id) : s_game.made(id)) : 0;
 	if (!made) return;
 	s_maker.good = made > 0;
 	s_maker.id[0] = id[0];
@@ -915,7 +1117,7 @@ static int spawn(lua_State* L) /* host.spawn(kind, model, x, y, z, heading): 0 p
 	for (int i = 0; !room && i < PLUGIN_THINGS; ++i)
 		if (gone(s_made[i].id)) s_made[i].slot = -1, ++room;
 	if (!room) return luaL_error(L, "too many spawned entities (%d for all plugins), delete some first", PLUGIN_THINGS);
-	int answer = s_game.make(kind, key, at, (float)luaL_optnumber(L, 6, 0));
+	int answer = kind == 2 ? object_make(key, at, (float)luaL_optnumber(L, 6, 0)) : s_game.make(kind, key, at, (float)luaL_optnumber(L, 6, 0));
 	if (!answer) return 0;
 	if (answer < 0) return luaL_error(L, "the game has no %s called %s", kind == 0 ? "person" : kind == 1 ? "car" : "object", name);
 	s_maker.slot = (int)(plugin_of(L) - s_plugin);
@@ -934,7 +1136,8 @@ static int spawned(lua_State* L) /* host.spawned(ticket): nil not yet, false it 
 static int let_go(lua_State* L) /* host.let_go(thing, delete) */
 {
 	const uint64_t* id = luaL_checkudata(L, 1, kEntity);
-	bool ok = !lua_toboolean(L, 2) || s_game.remove(id);
+	bool ok = !lua_toboolean(L, 2);
+	if (!ok) ok = s_game.remove(id) || object_delete(id);
 	for (int i = 0; ok && i < PLUGIN_THINGS; ++i)
 		if (s_made[i].slot >= 0 && s_made[i].id[0] == id[0] && s_made[i].id[1] == id[1]) s_made[i].slot = -1;
 	lua_pushboolean(L, ok);
@@ -1107,7 +1310,7 @@ static int panel_drop(lua_State* L)
 static void take_back(int slot)
 {
 	if (s_maker.slot == slot) {
-		s_game.cancel();
+		if (s_maker.kind == 2) object_cancel(); else s_game.cancel();
 		s_maker.slot = -1;
 		s_maker.done = s_maker.ticket;
 		s_maker.good = false;
@@ -1131,7 +1334,7 @@ static void take_back(int slot)
 		for (int i = 0; i < PLUGIN_THINGS; ++i) {
 			if (s_made[i].slot != slot || s_made[i].kind != kind) continue;
 			s_made[i].slot = -1;
-			s_game.remove(s_made[i].id);
+			if (kind == 2) object_delete(s_made[i].id); else s_game.remove(s_made[i].id);
 		}
 }
 static const luaL_Reg kHost[] = {{"clock", now},       {"call", guarded},   {"report", report},     {"hash", hash},
