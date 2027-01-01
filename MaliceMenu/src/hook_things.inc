@@ -1,19 +1,13 @@
-/* Plugin-owned people, cars and objects. */
+/* People and cars for plugins: one at a time, made the same way as the bodyguards and the flung cars. */
 
-/* 1 accepted, 0 busy, -1 invalid model or unsupported entity kind */
-int thing_make(int kind, uint64_t model, const float at[3], float heading)
+/* 1 on its way, 0 busy with another one, -1 the game has no such person or car */
+int thing_make(int car, uint64_t model, const float at[3], float heading)
 {
 	if (s_thing.phase || s_thing.result) return 0;
-	if (kind == 2) {
-		int answer = plugin_object_make(model, at, heading);
-		if (answer > 0) s_thing.kind = 2;
-		return answer;
-	}
-	if (kind < 0 || kind > 1) return -1;
 	if (!(nat2(NATIVE_0xF848F103C6D37271, model, 0) & 1) ||
-	    !(nat2(kind == 1 ? NATIVE_IS_MODEL_A_VEHICLE : NATIVE_IS_MODEL_A_PED, model, 0) & 1))
+	    !(nat2(car ? NATIVE_IS_MODEL_A_VEHICLE : NATIVE_IS_MODEL_A_PED, model, 0) & 1))
 		return -1;
-	s_thing.kind = kind;
+	s_thing.car = car != 0;
 	s_thing.drop = false;
 	s_thing.model = model;
 	memcpy(s_thing.at, at, sizeof s_thing.at);
@@ -26,11 +20,6 @@ int thing_make(int kind, uint64_t model, const float at[3], float heading)
 /* 0 not yet, 1 there it is, -1 it could not be made */
 int thing_made(uint64_t out[2])
 {
-	if (s_thing.kind == 2) {
-		int result = plugin_object_made(out);
-		if (result) s_thing.kind = 0;
-		return result;
-	}
 	int result = s_thing.result;
 	s_thing.result = 0;
 	out[0] = s_thing.got.slot[0];
@@ -40,18 +29,13 @@ int thing_made(uint64_t out[2])
 /* Nobody waits for it any more: it is taken out again as soon as it is there. */
 void thing_cancel(void)
 {
-	if (s_thing.kind == 2) {
-		plugin_object_cancel();
-		s_thing.kind = 0;
-		return;
-	}
 	s_thing.drop = true;
 	if (!s_thing.phase && s_thing.result > 0) thing_delete(s_thing.got.slot);
 	s_thing.result = 0;
 }
 bool things_busy(void)
 {
-	return s_thing.phase != 0 || s_spawn.owner == 2;
+	return s_thing.phase != 0;
 }
 /* Never you, nor the car you are in. */
 bool thing_delete(const uint64_t id[2])
@@ -60,7 +44,7 @@ bool thing_delete(const uint64_t id[2])
 	intptr_t body = veh_resolve(&e);
 	if (!body || same_ped(e, me)) return false;
 	int type = *(uint8_t*)(body + 0x30);
-	if (type != 2 && type != 3) return plugin_object_delete(id);
+	if (type != 2 && type != 3) return false;
 	if (type == 2 && veh_valid(me) && same_ped(e, veh_current(me))) return false;
 	((void (*)(intptr_t))(uintptr_t)GAME_ENTITY_DELETE)(body);
 	return true;
@@ -68,7 +52,7 @@ bool thing_delete(const uint64_t id[2])
 
 static void thing_done(bool made)
 {
-	if (s_thing.kind == 1) nat2(NATIVE_0xD742B065B5269106, s_thing.model, 0);
+	if (s_thing.car) nat2(NATIVE_0xD742B065B5269106, s_thing.model, 0);
 	s_thing.phase = 0;
 	if (made && s_thing.drop) {
 		thing_delete(s_thing.got.slot);
@@ -124,7 +108,7 @@ static void thing_car(void)
 void things_tick(void)
 {
 	if (!s_thing.phase) return;
-	if (s_thing.kind == 1)
+	if (s_thing.car)
 		thing_car();
 	else
 		thing_person();
