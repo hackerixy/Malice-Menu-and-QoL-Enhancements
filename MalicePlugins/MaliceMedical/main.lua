@@ -62,6 +62,8 @@ local hospital_bed_rows = {}
 local hospital_treatment_options = {"Trauma stabilization", "Recovery care"}
 local hospital_treatment_index = 1
 local patient_records = {}
+local last_examined_patient
+local current_interior_id
 local care_busy = false
 local last_exam = "No patient examined"
 local radio_history = type(saved.radio_history) == "table" and saved.radio_history or {}
@@ -447,6 +449,7 @@ local function record_field_assessment(target)
 	local circulation = ratio <= 0.25 and "SEVERELY COMPROMISED" or ratio <= 0.50 and "COMPROMISED" or "NO GAMEPLAY RED FLAG"
 	local breathing = responsiveness == "UNRESPONSIVE" and "NOT ASSESSABLE" or "NOT EXPOSED BY SDK"
 	local record = patient_records[target] or {}
+	last_examined_patient = target
 	local survey = {at = malice.now(), health = hp, maximum = max_hp, ratio = ratio,
 		condition = ratio <= 0.25 and "CRITICAL" or ratio <= 0.50 and "SERIOUS" or ratio <= 0.75 and "MODERATE" or "MINOR",
 		responsiveness = responsiveness, circulation = circulation, breathing = breathing,
@@ -472,7 +475,7 @@ local function examine_patient()
 	record_field_assessment(target)
 end
 local function show_field_assessment(delta)
-	local target = incident and incident.ped
+	local target = incident and incident.ped or last_examined_patient
 	if not alive(target) then return malice.notify("No active patient chart.") end
 	local record = patient_records[target] or {}
 	local history = record.field_assessments or {}
@@ -621,7 +624,7 @@ local function resupply_equipment()
 	malice.notify("EMS loadout replenished | Trauma %d/%d | CPR %d/%d | Rank %s", career.trauma_kits, trauma_max, career.cpr_kits, cpr_max, career_rank().name)
 end
 
-local function current_interior_id()
+current_interior_id = function()
 	local id = game.GET_INTERIOR_FROM_ENTITY(malice.me())
 	return math.tointeger(id) or 0
 end
