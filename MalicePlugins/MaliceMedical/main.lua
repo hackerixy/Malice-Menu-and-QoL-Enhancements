@@ -732,12 +732,13 @@ local function register_current_hospital_interior()
 	if id <= 0 then
 		return malice.notify("You are not inside a loaded interior. Enter the hospital interior, then register it.")
 	end
-	if hospital_seen[id] then
-		return malice.notify("This interior is already registered as a hospital site (ID %d).", id)
-	end
-	hospital_seen[id] = true
 	local pos = malice.where()
 	hospital_sites[tostring(id)] = {x = pos.x, y = pos.y, z = pos.z}
+	if hospital_seen[id] then
+		persist()
+		return malice.notify("Hospital route location updated for interior ID %d.", id)
+	end
+	hospital_seen[id] = true
 	hospital_interiors[#hospital_interiors + 1] = id
 	table.sort(hospital_interiors)
 	persist()
