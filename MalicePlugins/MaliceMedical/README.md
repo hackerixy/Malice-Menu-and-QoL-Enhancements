@@ -14,7 +14,8 @@ A standalone EMS job plugin for Malice Menu, written for the Malice Lua 5.4 plug
 - EMS ambulance deployment, map marker, patient loading into an available passenger seat and transport status.
 - GPS waypoint routing with a 30-metre arrival check.
 - Hospital interior allowlist: register a hospital interior while physically inside it; patient handoff is rejected unless the player is currently inside a registered interior.
-- Single-patient hospital admission state, timed hospital health-restoration treatment and a discharge gate requiring completed treatment and a registered hospital interior.
+- Verified ambulance-to-hospital transfer: handoff requests the patient exit, waits up to eight seconds, and only records admission after confirming the patient is out of the vehicle and nearby.
+- Single-patient hospital admission guard; a second patient cannot overwrite an existing admitted patient. Timed hospital health-restoration treatment and a discharge gate require completed treatment and a registered hospital interior.
 - Saved handoff, admission and discharge counters; local discharge event for other plugins.
 - Saved hospital interior IDs, with register/unregister controls and a live registry count.
 - Consumable trauma and CPR kits; successful procedures consume supplies, and completed handoffs restock a limited amount.
@@ -33,7 +34,7 @@ A standalone EMS job plugin for Malice Menu, written for the Malice Lua 5.4 plug
 
 The SDK documents `GET_INTERIOR_FROM_ENTITY`, so the plugin can verify that the player is currently inside an interior whose ID has been registered. To register one, enter a confirmed hospital interior while on duty and select **Register current hospital interior**. Use **Unregister current interior** to remove the current interior from the allowlist.
 
-This is an explicit user-maintained allowlist, not automatic recognition of hospital buildings. Do not register ordinary apartments, shops or other interiors. The plugin checks the GPS waypoint arrival radius and that the assigned patient remains inside the deployed EMS ambulance at handoff. The hospital loop tracks one admitted patient, applies a timed health-restoration effect, then permits discharge. It does not simulate beds, surgery or advanced care. GTA VI hospital interior IDs and patient transfer behavior still require in-game validation.
+This is an explicit user-maintained allowlist, not automatic recognition of hospital buildings. Do not register ordinary apartments, shops or other interiors. The plugin checks the GPS waypoint arrival radius and that the assigned patient remains inside the deployed EMS ambulance at handoff. The hospital loop tracks one admitted patient, applies a timed health-restoration effect, then permits discharge. It does not simulate beds, surgery or advanced care. GTA VI hospital interior IDs and patient transfer behavior still require in-game validation. The current transfer is a game-task-driven walk-out of the ambulance, not a stretcher carry or animated paramedic transfer.
 
 ## Radio capability boundary
 
