@@ -56,7 +56,6 @@ local hospital_transfer_busy = false
 local ambulance, ambulance_mark
 local crew = {}
 local siren_mode = 0
-local crew_busy = false
 local hospital_mark, hospital_destination
 local remove_ambulance
 local nearest_hospital_route
@@ -245,9 +244,18 @@ local function deploy_ambulance()
 			local ok, member = pcall(malice.spawn_person, model, malice.ahead(4 + i), malice.heading())
 			if ok and member then
 				crew[#crew + 1] = member
-				local seat = i - 1
-				if game.IS_VEHICLE_SEAT_FREE(vehicle, seat) then
-					game.SET_PED_INTO_VEHICLE(member, vehicle, seat)
+				-- Keep the driver and front passenger seats available to the player.
+				local seats = game.GET_VEHICLE_MODEL_NUMBER_OF_SEATS(game.GET_ENTITY_MODEL(vehicle)) or 0
+				local seated = false
+				for seat = 1, seats - 2 do
+					if game.IS_VEHICLE_SEAT_FREE(vehicle, seat) then
+						game.SET_PED_INTO_VEHICLE(member, vehicle, seat)
+						seated = true
+						break
+					end
+				end
+				if not seated then
+					game.TASK_GO_TO_ENTITY(member, malice.me(), -1, 2.5, 1.0)
 				end
 			end
 		end
@@ -1423,6 +1431,13 @@ local function ems_build_pages()
 	ambulance_ops.entries = {
 		ems_action("Deploy EMS ambulance", deploy_ambulance),
 		ems_action("Load active patient", load_patient),
+		ems_action("Crew follow player", function()
+			if not on_duty then return malice.notify("Go on duty first.") end
+			for _, member in ipairs(crew) do
+				if malice.exists(member) then game.TASK_GO_TO_ENTITY(member, malice.me(), -1, 2.5, 1.0) end
+			end
+			malice.notify("Crew instructed to follow.")
+		end),
 		ems_action("Cycle ambulance lights / siren", cycle_siren, function() return ({"OFF", "LIGHTS", "LIGHTS + SIREN"})[siren_mode + 1] end),
 		ems_action("Route to nearest registered hospital", function() if not nearest_hospital_route() then malice.notify("Load patient and register a hospital first.") end end),
 		ems_action("Set hospital route from GPS waypoint", set_hospital_destination),
