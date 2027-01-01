@@ -1804,20 +1804,20 @@ local ems_panel = malice.panel(0.49, 0.185, 0.49, 0.44, {
 local ems_header = malice.panel(0.49, 0.185, 0.49, 0.064, {
 	hidden = true, color = 0x176b86, alpha = 1, round = 24
 })
-local ems_highlight = malice.panel(0.498, 0.265, 0.474, 0.039, {
+local ems_highlight = malice.panel(0.498, 0.265, 0.474, 0.044, {
 	hidden = true, color = 0xe8f4f7, alpha = 0.96, round = 10
 })
 local ems_title = malice.text("", 0.506, 0.217, {
-	size = 37, color = 0xffffff, font = "heavy", outline = true
+	size = 44, color = 0xffffff, font = "heavy", outline = true
 })
 local ems_footer = malice.text("D-PAD  NAVIGATE     ✕ SELECT     ○ BACK", 0.506, 0.615, {
-	size = 24, color = 0xcbd4dc, outline = true
+	size = 28, color = 0xcbd4dc, outline = true
 })
 local ems_rows = {}
 for i = 1, 8 do
 	ems_rows[i] = {
-		name = malice.text("", 0.51, 0.275 + (i - 1) * 0.043, {size = 32, color = 0xffffff, outline = true}),
-		value = malice.text("", 0.963, 0.275 + (i - 1) * 0.043, {size = 28, color = 0xcbd4dc, align = "right", outline = true}),
+		name = malice.text("", 0.51, 0.275 + (i - 1) * 0.043, {size = 39, color = 0xffffff, outline = true}),
+		value = malice.text("", 0.963, 0.275 + (i - 1) * 0.043, {size = 33, color = 0xcbd4dc, align = "right", outline = true}),
 	}
 end
 
@@ -2008,13 +2008,13 @@ local function ems_draw()
 	if total == 0 then return end
 	local first = math.max(1, math.min(ems_page.selected - 7, total - 7))
 	local visible_count = math.min(8, total)
-	local panel_height = 0.064 + visible_count * 0.043 + 0.055
+	local panel_height = 0.072 + visible_count * 0.046 + 0.058
 	ems_panel:size(0.49, panel_height)
-	ems_header:size(0.49, 0.064)
+	ems_header:size(0.49, 0.072)
 	ems_title:set("%s", ems_page.title)
 	for i = 1, 8 do
 		local entry = entries[first + i - 1]
-		local y = 0.275 + (i - 1) * 0.043
+		local y = 0.275 + (i - 1) * 0.046
 		if entry then
 			ems_rows[i].name:move(0.51, y)
 			ems_rows[i].value:move(0.963, y)
