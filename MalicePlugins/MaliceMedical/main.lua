@@ -353,7 +353,7 @@ local function load_stretcher_into_ambulance()
 	local speed = game.GET_ENTITY_SPEED(ambulance)
 	if speed and speed > 1.0 then return malice.notify("Stop the ambulance before loading the stretcher.") end
 	local ok = pcall(function()
-		game.ATTACH_ENTITY_TO_ENTITY(stretcher, ambulance, -1, vec(0, -2.1, 0.85), vec(0, 0, 0), false, false, true, false, 0)
+		game.ATTACH_ENTITY_TO_ENTITY(stretcher, ambulance, -1, vec(0, -2.1, 0.85), vec(0, 0, 0), false, false, false, false, 0)
 	end)
 	if not ok or not game.IS_ENTITY_ATTACHED_TO_ENTITY(stretcher, ambulance) then
 		return malice.notify("Stretcher could not be secured to the ambulance. Check rear access and reposition.")
@@ -1261,6 +1261,7 @@ local function complete_hospital_handoff()
 				stretcher_loaded_in_ambulance = false
 				local stretcher_drop = game.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(ambulance, vec(0, -3.0, 0))
 				game.SET_ENTITY_COORDS(stretcher, stretcher_drop, false, false, false, false, 0.0)
+				pcall(game.PLACE_OBJECT_ON_GROUND_PROPERLY, stretcher, false, false)
 				local patient_drop = game.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(stretcher, vec(0, 0, 0.78))
 				game.DETACH_ENTITY(patient, false, true)
 				game.SET_ENTITY_COLLISION(patient, true, true, false)
