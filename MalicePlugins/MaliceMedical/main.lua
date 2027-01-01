@@ -22,6 +22,7 @@ local career = {
 	calls = math.max(0, math.tointeger(saved.calls) or 0),
 	examinations = math.max(0, math.tointeger(saved.examinations) or 0),
 	patients = math.max(0, math.tointeger(saved.patients) or 0),
+	handoffs = math.max(0, math.tointeger(saved.handoffs) or 0),
 }
 local role_index = math.max(1, math.min(#roles, math.tointeger(saved.role) or 1))
 local channel_index = math.max(1, math.min(#channels, math.tointeger(saved.channel) or 1))
@@ -32,6 +33,7 @@ local radio_enabled = true
 local transmitting = false
 local incident, offer
 local ambulance, ambulance_mark
+local hospital_mark, hospital_destination
 local remove_ambulance
 local patient_records = {}
 local care_busy = false
@@ -47,6 +49,7 @@ local function persist()
 	malice.save({
 		shifts = career.shifts, calls = career.calls,
 		examinations = career.examinations, patients = career.patients,
+		handoffs = career.handoffs,
 		role = role_index, channel = channel_index, unit = unit_number,
 	})
 end
@@ -161,6 +164,8 @@ local function close_shift()
 	offer = nil
 	remove_incident()
 	remove_ambulance()
+	if hospital_mark then hospital_mark:remove() hospital_mark = nil end
+	hospital_destination = nil
 	pad.take()
 	radio_hud:set("")
 	radio_hint:set("")
@@ -364,6 +369,56 @@ local function begin_patient_care(kind)
 	end)
 end
 
+local function set_hospital_destination()
+	if not incident or incident.stage ~= "Transporting" then
+		return malice.notify("Load an active patient before setting the hospital route.")
+	end
+	if not game.IS_WAYPOINT_ACTIVE() then
+		return malice.notify("Set a GPS waypoint on your chosen hospital first.")
+	end
+	local destination = game._GET_WAYPOINT_COORDS()
+	if not destination then return malice.notify("GPS waypoint coordinates are unavailable.") end
+	hospital_destination = destination
+	if hospital_mark then hospital_mark:remove() end
+	hospital_mark = malice.mark(destination, {style = "objective", icon = "objective"})
+	malice.notify("Hospital route set from your GPS waypoint. Drive there with the patient.")
+end
+
+local function complete_hospital_handoff()
+	if not incident or incident.stage ~= "Transporting" or not alive(incident.ped) then
+		return malice.notify("No living patient is ready for hospital handoff.")
+	end
+	if not ambulance or not malice.exists(ambulance) then
+		return malice.notify("Your EMS ambulance is not available.")
+	end
+	if not hospital_destination then
+		return malice.notify("Set the hospital GPS waypoint first.")
+	end
+	if malice.where():distance(hospital_destination) > 30 then
+		return malice.notify("Hospital waypoint not reached. Get within 30 metres.")
+	end
+	if not game.IS_PED_IN_ANY_VEHICLE(incident.ped, false, false, false)
+		or game.GET_VEHICLE_PED_IS_USING(incident.ped, false) ~= ambulance then
+		return malice.notify("The assigned patient must still be inside your EMS ambulance.")
+	end
+	local patient = incident.ped
+	game.TASK_LEAVE_ANY_VEHICLE(patient, 0, 0)
+	local record = patient_records[patient] or {}
+	record.condition = "HANDOFF COMPLETE"
+	record.bleeding = false
+	record.bleed_next_tick = nil
+	record.handed_off_at = malice.now()
+	patient_records[patient] = record
+	career.handoffs = career.handoffs + 1
+	persist()
+	remove_incident()
+	if hospital_mark then hospital_mark:remove() hospital_mark = nil end
+	hospital_destination = nil
+	set_status(5)
+	patient_row:set("Hospital handoff complete")
+	malice.notify("EMS: patient handed off at the selected GPS destination. Unit status: At hospital.")
+end
+
 local function close_call()
 	if not incident then return malice.notify("There is no active call.") end
 	remove_incident()
@@ -390,6 +445,8 @@ end)
 menu.button("Request emergency dispatch", request_call)
 menu.button("Deploy EMS ambulance", deploy_ambulance)
 menu.button("Load active patient into ambulance", load_patient)
+menu.button("Set hospital route from GPS waypoint", set_hospital_destination)
+menu.button("Complete hospital patient handoff", complete_hospital_handoff)
 ambulance_row = menu.info("EMS vehicle", "No EMS vehicle deployed")
 menu.button("Return / remove EMS ambulance", remove_ambulance)
 menu.button("Examine nearest patient", examine_patient)
@@ -482,8 +539,8 @@ malice.every(1, function()
 		set_status(1)
 		malice.notify("Dispatch: patient is no longer available. Incident closed.")
 	end
-	stats_row:set(("Shifts %d | Calls %d | Patients %d | Exams %d"):format(
-		career.shifts, career.calls, career.patients, career.examinations))
+	stats_row:set(("Shifts %d | Calls %d | Patients %d | Exams %d | Handoffs %d"):format(
+		career.shifts, career.calls, career.patients, career.examinations, career.handoffs))
 end)
 
 malice.on("unload", function()
