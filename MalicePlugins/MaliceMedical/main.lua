@@ -261,7 +261,6 @@ local function begin_patient_care(kind)
 				record.last_treatment = malice.now()
 				record.condition = "RESUSCITATED"
 				patient_records[target] = record
-				career.patients = math.max(career.patients, 1)
 				persist()
 				malice.notify("CPR successful: patient revived. Continue monitoring and arrange transport.")
 			else
@@ -274,12 +273,18 @@ local function begin_patient_care(kind)
 			else
 				local restored = math.min(max_hp, hp + math.max(15, math.floor(max_hp * 0.20)))
 				game.SET_ENTITY_HEALTH(target, restored, me(), false, false)
-				record = patient_records[target] or {}
-				record.last_treatment = malice.now()
-				record.condition = "TREATED"
-				patient_records[target] = record
-				persist()
-				malice.notify("Field treatment complete. Patient health: %d / %d. Reassess before transport.", restored, max_hp)
+				local actual_hp = health_of(target)
+				if actual_hp and actual_hp > hp then
+					if not patient_records[target] then career.patients = career.patients + 1 end
+					record = patient_records[target] or {}
+					record.last_treatment = malice.now()
+					record.condition = "TREATED"
+					patient_records[target] = record
+					persist()
+					malice.notify("Field treatment complete. Patient health: %d / %d. Reassess before transport.", actual_hp, max_hp)
+				else
+					malice.notify("Treatment could not change patient health. Reassess and try again.")
+				end
 			end
 		end
 		care_busy = false
