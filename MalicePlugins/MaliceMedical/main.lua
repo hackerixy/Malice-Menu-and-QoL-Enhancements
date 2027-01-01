@@ -31,6 +31,7 @@ local on_duty = false
 local radio_enabled = true
 local transmitting = false
 local incident, offer
+local ambulance, ambulance_mark
 local patient_records = {}
 local care_busy = false
 local last_exam = "No patient examined"
@@ -38,7 +39,7 @@ local last_tx_beep = 0
 
 -- Forward-declare rows and HUD objects used by callbacks defined below.
 local duty_row, role_row, status_row, channel_row, radio_row
-local patient_row, exam_row, stats_row, care_row
+local patient_row, exam_row, stats_row, care_row, ambulance_row
 local radio_hud, radio_hint
 
 local function persist()
@@ -83,6 +84,59 @@ local function injured_people(range)
 	return found
 end
 
+local function remove_ambulance()
+	if ambulance_mark then ambulance_mark:remove() ambulance_mark = nil end
+	if ambulance and malice.exists(ambulance) then malice.delete(ambulance) end
+	ambulance = nil
+	if ambulance_row then ambulance_row:set("No EMS vehicle deployed") end
+end
+
+local function deploy_ambulance()
+	if not on_duty then return malice.notify("Go on duty first.") end
+	if ambulance and malice.exists(ambulance) then
+		return malice.notify("An EMS vehicle is already deployed.")
+	end
+	malice.run(function()
+		local vehicle = malice.spawn_car("ambulance", malice.ahead(8), malice.heading())
+		if not vehicle then return malice.notify("Ambulance model unavailable. Check this GTA build's vehicle model names.") end
+		ambulance = vehicle
+		ambulance_mark = malice.mark(vehicle, {style = "personal_vehicle", icon = "van"})
+		ambulance_row:set("EMS ambulance deployed")
+		malice.notify("EMS ambulance deployed nearby. Enter it and return to the patient.")
+	end)
+end
+
+local function load_patient()
+	if not on_duty then return malice.notify("Go on duty first.") end
+	if not ambulance or not malice.exists(ambulance) then
+		return malice.notify("Deploy an EMS ambulance first.")
+	end
+	local target = incident and incident.ped
+	if not alive(target) then return malice.notify("No active patient to load.") end
+	if distance(target) > 5.0 or malice.where(ambulance):distance(malice.where(target)) > 7.0 then
+		return malice.notify("Bring the ambulance within 5 metres of the patient.")
+	end
+	if game.IS_PED_IN_ANY_VEHICLE(target, false, false, false) then
+		return malice.notify("Patient is already inside a vehicle.")
+	end
+	local seats = game.GET_VEHICLE_MODEL_NUMBER_OF_SEATS(game.GET_ENTITY_MODEL(ambulance))
+	if not seats or seats < 2 then return malice.notify("This vehicle has no passenger seat available.") end
+	for seat = 1, seats - 2 do
+		if game.IS_VEHICLE_SEAT_FREE(ambulance, seat) then
+			game.SET_PED_INTO_VEHICLE(target, ambulance, seat)
+			if game.GET_PED_IN_VEHICLE_SEAT(ambulance, seat) == target then
+				incident.stage = "Transporting"
+				set_status(4)
+				patient_row:set("Patient loaded | Transporting")
+				malice.notify("Patient loaded. Drive to the hospital; hospital handoff is the next phase.")
+				return
+			end
+			return malice.notify("Could not secure the patient in the ambulance.")
+		end
+	end
+	malice.notify("No rear passenger seat is free. Clear a seat before loading.")
+end
+
 local function remove_incident()
 	if incident and incident.mark then incident.mark:remove() end
 	incident = nil
@@ -105,6 +159,7 @@ local function close_shift()
 	transmitting = false
 	offer = nil
 	remove_incident()
+	remove_ambulance()
 	pad.take()
 	radio_hud:set("")
 	radio_hint:set("")
@@ -332,6 +387,10 @@ radio_row = menu.toggle("Radio monitor", true, function(on)
 	if not on then transmitting = false end
 end)
 menu.button("Request emergency dispatch", request_call)
+menu.button("Deploy EMS ambulance", deploy_ambulance)
+menu.button("Load active patient into ambulance", load_patient)
+ambulance_row = menu.info("EMS vehicle", "No EMS vehicle deployed")
+menu.button("Return / remove EMS ambulance", remove_ambulance)
 menu.button("Examine nearest patient", examine_patient)
 menu.button("Apply field treatment / control bleeding", function() begin_patient_care("Field treatment") end)
 menu.button("Perform CPR / resuscitation", function() begin_patient_care("CPR") end)
@@ -432,6 +491,7 @@ malice.on("unload", function()
 	care_busy = false
 	offer = nil
 	remove_incident()
+	remove_ambulance()
 	pad.take()
 	radio_hud:remove()
 	radio_hint:remove()
