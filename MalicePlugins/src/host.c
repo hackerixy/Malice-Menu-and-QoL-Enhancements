@@ -90,10 +90,6 @@ static void pool_take(size_t place)
 	s_game.log(-1, line, (size_t)(to - line));
 }
 #endif
-static bool host_busy(void)
-{
-	return s_object.phase != 0 || s_object.result != 0;
-}
 static void host_stop(bool give)
 {
 	char* p = s_pool;
@@ -1623,6 +1619,10 @@ static bool menu_give(int slot, uint32_t ticket, char* text, int n)
 	menu_drop(text);
 	if (!host_give(slot, ticket, mine, mine ? n : FILE_NO_MEMORY)) file_drop(mine);
 	return true; /* the text is not the menu's any more */
+}
+static bool host_busy(void)
+{
+	return s_object.phase != 0 || s_object.result != 0;
 }
 __attribute__((visibility("default"), used)) const HostTable* host_entry(void)
 {
