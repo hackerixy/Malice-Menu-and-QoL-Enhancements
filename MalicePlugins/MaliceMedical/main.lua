@@ -46,6 +46,9 @@ local radio_enabled = true
 local transmitting = false
 local incident, offer
 local hospital_patient
+local hospital_patient
+local hospital_patient_bed
+local hospital_beds = {false, false, false}
 local hospital_treatment_busy = false
 local hospital_transfer_busy = false
 local ambulance, ambulance_mark
@@ -53,6 +56,7 @@ local hospital_mark, hospital_destination
 local remove_ambulance
 local set_status
 local hospital_sites_row, hospital_patient_row
+local hospital_sites_row, hospital_patient_row, hospital_beds_row
 local patient_records = {}
 local care_busy = false
 local last_exam = "No patient examined"
@@ -498,10 +502,39 @@ local function set_hospital_destination()
 	malice.notify("Hospital route set from your GPS waypoint. Drive there with the patient.")
 end
 
+local function update_hospital_beds_row()
+	if hospital_beds_row then
+		local occupied = 0
+		for _, patient in ipairs(hospital_beds) do
+			if patient then occupied = occupied + 1 end
+		end
+		hospital_beds_row:set(("ED beds: %d/3 occupied | Active patient bed: %s"):format(
+			occupied, hospital_patient_bed and tostring(hospital_patient_bed) or "none"))
+	end
+end
+
+local function allocate_hospital_bed(patient)
+	for index = 1, #hospital_beds do
+		if not hospital_beds[index] then
+			hospital_beds[index] = patient
+			return index
+		end
+	end
+	return nil
+end
+
+local function release_hospital_bed(patient)
+	for index, occupant in ipairs(hospital_beds) do
+		if occupant == patient then hospital_beds[index] = false end
+	end
+	hospital_patient_bed = nil
+	update_hospital_beds_row()
+end
+
 local function complete_hospital_handoff()
 	if hospital_transfer_busy then return malice.notify("Patient transfer is already in progress.") end
 	if hospital_patient and alive(hospital_patient) then
-		return malice.notify("A patient is already admitted. Complete treatment and discharge before admitting another patient.")
+		return malice.notify("The current ED bed is occupied. Complete treatment and discharge before admitting another patient.")
 	end
 	if not incident or incident.stage ~= "Transporting" or not alive(incident.ped) then
 		return malice.notify("No living patient is ready for hospital handoff.")
@@ -527,8 +560,10 @@ local function complete_hospital_handoff()
 	if distance(patient) > 12.0 then
 		return malice.notify("Park near the hospital entrance before starting patient transfer.")
 	end
+	local bed_index = allocate_hospital_bed(patient)
+	if not bed_index then return malice.notify("Emergency department is full. Discharge a patient before accepting another admission.") end
 	hospital_transfer_busy = true
-	patient_row:set("Hospital transfer in progress | waiting for patient exit")
+	patient_row:set(("Hospital transfer in progress | ED bed %d reserved"):format(bed_index))
 	malice.notify("Hospital transfer started. Waiting for patient to exit the ambulance safely.")
 	game.TASK_LEAVE_ANY_VEHICLE(patient, 0, 0)
 	malice.run(function()
@@ -543,6 +578,7 @@ local function complete_hospital_handoff()
 			end
 		end
 		if not transferred then
+			release_hospital_bed(patient)
 			hospital_transfer_busy = false
 			patient_row:set("Patient transfer failed | still in ambulance or out of range")
 			return malice.notify("Hospital transfer failed. Patient must exit the ambulance and remain within 12 metres. Reposition and retry.")
@@ -556,6 +592,8 @@ local function complete_hospital_handoff()
 		record.hospital_treatment_complete = false
 		patient_records[patient] = record
 		hospital_patient = patient
+		hospital_patient_bed = bed_index
+		update_hospital_beds_row()
 		career.handoffs = career.handoffs + 1
 		career.admissions = career.admissions + 1
 		career.trauma_kits = math.min(6, career.trauma_kits + 2)
@@ -643,6 +681,7 @@ local function discharge_hospital_patient()
 	career.discharges = career.discharges + 1
 	persist()
 	malice.send("malice-medical:discharge", ("EMS-%02d"):format(unit_number), patient, "discharged")
+	release_hospital_bed(patient)
 	hospital_patient = nil
 	if hospital_patient_row then hospital_patient_row:set("No admitted patient") end
 	patient_row:set("Hospital discharge complete")
@@ -693,6 +732,7 @@ menu.button("Unregister current interior", unregister_current_hospital_interior)
 hospital_sites_row = menu.info("Hospital registry", "Registered hospital interiors: " .. #hospital_interiors)
 menu.button("Complete hospital patient handoff", complete_hospital_handoff)
 hospital_patient_row = menu.info("Hospital patient", hospital_patient and "Admitted" or "No admitted patient")
+hospital_beds_row = menu.info("Emergency department beds", "ED beds: 0/3 occupied | Active patient bed: none")
 menu.button("Begin hospital treatment", begin_hospital_treatment)
 menu.button("Discharge treated patient", discharge_hospital_patient)
 ambulance_row = menu.info("EMS vehicle", "No EMS vehicle deployed")
@@ -795,6 +835,7 @@ malice.every(1, function()
 		end
 	end
 	if hospital_patient and not alive(hospital_patient) then
+		release_hospital_bed(hospital_patient)
 		hospital_patient = nil
 		if hospital_patient_row then hospital_patient_row:set("Admitted patient unavailable") end
 	end
@@ -817,7 +858,9 @@ malice.on("unload", function()
 	care_busy = false
 	hospital_treatment_busy = false
 	hospital_transfer_busy = false
+	if hospital_patient then release_hospital_bed(hospital_patient) end
 	hospital_patient = nil
+	hospital_patient_bed = nil
 	offer = nil
 	remove_incident()
 	remove_ambulance()
