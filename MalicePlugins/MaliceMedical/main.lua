@@ -32,6 +32,7 @@ local radio_enabled = true
 local transmitting = false
 local incident, offer
 local patient_records = {}
+local care_busy = false
 local last_exam = "No patient examined"
 local last_tx_beep = 0
 
@@ -191,6 +192,96 @@ local function examine_patient()
 	end
 end
 
+-- ---- patient care: timed field treatment and CPR ----
+local function nearest_care_target()
+	if incident and valid_person(incident.ped) and distance(incident.ped) <= 8 then
+		return incident.ped
+	end
+	local nearest, nearest_distance
+	for _, p in ipairs(malice.people(8)) do
+		if valid_person(p) then
+			local d = distance(p)
+			if not nearest_distance or d < nearest_distance then
+				nearest, nearest_distance = p, d
+			end
+		end
+	end
+	return nearest
+end
+
+local function begin_patient_care(kind)
+	if not on_duty then return malice.notify("Go on duty first.") end
+	if care_busy then return malice.notify("A patient-care procedure is already in progress.") end
+	local target = nearest_care_target()
+	if not target then return malice.notify("No patient close enough for treatment.") end
+	if distance(target) > 3.0 then return malice.notify("Move within 3 metres of the patient.") end
+
+	local fatal = game.IS_ENTITY_DEAD(target) or game.IS_PED_FATALLY_INJURED(target)
+		or game.IS_PED_DEAD_OR_DYING(target, false)
+	if kind == "CPR" and not fatal then
+		return malice.notify("CPR is only available for an unresponsive / critically downed patient.")
+	end
+	if kind ~= "CPR" and fatal then
+		return malice.notify("Patient is unresponsive. Start CPR instead.")
+	end
+
+	local record = patient_records[target] or {}
+	if kind ~= "CPR" and record.last_treatment and malice.now() - record.last_treatment < 20 then
+		return malice.notify("Further treatment is not available yet. Continue monitoring the patient.")
+	end
+	care_busy = true
+	local start = malice.where()
+	local duration = kind == "CPR" and 12 or 6
+	malice.notify("%s started. Stay beside the patient.", kind)
+	malice.run(function()
+		for elapsed = 1, duration do
+			malice.wait(1)
+			if not on_duty or not valid_person(target) or distance(target) > 4.0
+				or malice.where():distance(start) > 1.8 then
+					care_busy = false
+					return malice.notify("%s cancelled: keep the patient close and remain in position.", kind)
+				end
+			if kind == "CPR" and alive(target) and not game.IS_PED_FATALLY_INJURED(target) then
+				care_busy = false
+				return malice.notify("CPR stopped: the patient is no longer in cardiac arrest.")
+			end
+		end
+
+		if kind == "CPR" then
+			-- These are documented SDK natives. CPR animation is intentionally not faked:
+			-- TASK_PLAY_ANIM is not exposed by this SDK's generated task library.
+			game.REVIVE_INJURED_PED(target)
+			game.SET_ENTITY_HEALTH(target, math.max(25, math.floor(game.GET_ENTITY_MAX_HEALTH(target, false) * 0.30)), me(), false, false)
+			if alive(target) then
+				record = patient_records[target] or {}
+				record.last_treatment = malice.now()
+				record.condition = "RESUSCITATED"
+				patient_records[target] = record
+				career.patients = math.max(career.patients, 1)
+				persist()
+				malice.notify("CPR successful: patient revived. Continue monitoring and arrange transport.")
+			else
+				malice.notify("CPR attempt completed, but the game did not revive this patient.")
+			end
+		else
+			local hp, max_hp = health_of(target)
+			if not hp then
+				malice.notify("Treatment stopped: patient vitals are unavailable.")
+			else
+				local restored = math.min(max_hp, hp + math.max(15, math.floor(max_hp * 0.20)))
+				game.SET_ENTITY_HEALTH(target, restored, me(), false, false)
+				record = patient_records[target] or {}
+				record.last_treatment = malice.now()
+				record.condition = "TREATED"
+				patient_records[target] = record
+				persist()
+				malice.notify("Field treatment complete. Patient health: %d / %d. Reassess before transport.", restored, max_hp)
+			end
+		end
+		care_busy = false
+	end)
+end
+
 local function close_call()
 	if not incident then return malice.notify("There is no active call.") end
 	remove_incident()
@@ -216,6 +307,8 @@ radio_row = menu.toggle("Radio monitor", true, function(on)
 end)
 menu.button("Request emergency dispatch", request_call)
 menu.button("Examine nearest patient", examine_patient)
+menu.button("Apply field treatment", function() begin_patient_care("Field treatment") end)
+menu.button("Perform CPR / resuscitation", function() begin_patient_care("CPR") end)
 menu.button("Close active incident", close_call)
 patient_row = menu.info("Active patient", "No active patient")
 exam_row = menu.info("Last examination", last_exam)
