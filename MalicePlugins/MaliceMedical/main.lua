@@ -506,8 +506,8 @@ local radio_hint = malice.text("", 0.02, 0.12, {
 -- Other Malice plugins can subscribe to these events to build a local dispatch/radio network.
 malice.on("malice-medical:radio", function(channel, unit, message)
 	if channel == channels[channel_index] then
-		radio_log(("RX %s | %s: %s"):format(channel, unit, message))
-		malice.notify("EMS radio [%s] %s: %s", channel, unit, message)
+		radio_log(("RX %s | %s: %s"):format(tostring(channel), tostring(unit), tostring(message)))
+		malice.notify("EMS radio [%s] %s: %s", tostring(channel), tostring(unit), tostring(message))
 	end
 end)
 
