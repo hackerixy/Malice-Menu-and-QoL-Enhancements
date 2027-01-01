@@ -54,6 +54,7 @@ local hospital_treatment_busy = false
 local hospital_assessment_busy = false
 local hospital_transfer_busy = false
 local ambulance, ambulance_mark
+local gurney_mark
 local crew = {}
 local siren_mode = 0
 local hospital_mark, hospital_destination
@@ -355,6 +356,39 @@ local function stage_crew_at_patient()
 	malice.notify("EMS crew responding to the active patient. Field treatment remains under your control.")
 end
 
+local function locate_existing_gurney()
+	-- Locate only an existing world object; do not call the unsafe async creator.
+	local ok, found = pcall(function()
+		local model = malice.model("prop_am_gurney_01a")
+		if not model or model == 0 or not game.IS_MODEL_VALID(model) then
+			return "MODEL_UNAVAILABLE"
+		end
+		local object = game.GET_CLOSEST_OBJECT_OF_TYPE(
+			malice.where(), 80.0, model, false, false, false
+		)
+		if not object or object == 0 or not malice.exists(object)
+			or not game.IS_ENTITY_AN_OBJECT(object) then
+			return nil
+		end
+		return object
+	end)
+	if not ok then return malice.notify("Gurney scan failed safely. Check the plugin log.") end
+	if found == "MODEL_UNAVAILABLE" then
+		return malice.notify("This GTA build does not expose the hospital gurney model.")
+	end
+	if not found then
+		return malice.notify("No existing hospital gurney found within 80 metres. Try inside a hospital.")
+	end
+	if gurney_mark then gurney_mark:remove() gurney_mark = nil end
+	gurney_mark = malice.mark(found, {style = "objective", icon = "objective"})
+	local distance_metres = malice.where(found):distance(malice.where())
+	malice.notify("Existing hospital gurney located | %.0f m | GPS marker set. This does not spawn or move a stretcher.", distance_metres)
+end
+
+local function clear_gurney_marker()
+	if gurney_mark then gurney_mark:remove() gurney_mark = nil end
+end
+
 local function remove_incident()
 	if incident and incident.mark then incident.mark:remove() end
 	incident = nil
@@ -400,6 +434,7 @@ local function close_shift()
 	set_status(6)
 	remove_incident()
 	remove_ambulance()
+	clear_gurney_marker()
 	if hospital_mark then hospital_mark:remove() hospital_mark = nil end
 	hospital_destination = nil
 	pad.take()
@@ -1498,6 +1533,8 @@ local function ems_build_pages()
 		end),
 		ems_action("Deploy backup medical team", deploy_backup_medics, function() return ("%d/4 CREW"):format(#crew) end),
 		ems_action("Crew respond to active patient", stage_crew_at_patient),
+		ems_action("Locate existing hospital gurney", locate_existing_gurney),
+		ems_action("Clear gurney GPS marker", clear_gurney_marker),
 		ems_action("Cycle ambulance lights / siren", cycle_siren, function() return ({"OFF", "LIGHTS", "LIGHTS + SIREN"})[siren_mode + 1] end),
 		ems_action("Route to nearest registered hospital", function() if not nearest_hospital_route() then malice.notify("Load patient and register a hospital first.") end end),
 		ems_action("Set hospital route from GPS waypoint", set_hospital_destination),
