@@ -47,6 +47,7 @@ local transmitting = false
 local incident, offer
 local hospital_patient
 local hospital_treatment_busy = false
+local hospital_transfer_busy = false
 local ambulance, ambulance_mark
 local hospital_mark, hospital_destination
 local remove_ambulance
@@ -497,6 +498,10 @@ local function set_hospital_destination()
 end
 
 local function complete_hospital_handoff()
+	if hospital_transfer_busy then return malice.notify("Patient transfer is already in progress.") end
+	if hospital_patient and alive(hospital_patient) then
+		return malice.notify("A patient is already admitted. Complete treatment and discharge before admitting another patient.")
+	end
 	if not incident or incident.stage ~= "Transporting" or not alive(incident.ped) then
 		return malice.notify("No living patient is ready for hospital handoff.")
 	end
@@ -506,43 +511,66 @@ local function complete_hospital_handoff()
 	if not hospital_destination then
 		return malice.notify("Set the hospital GPS waypoint first.")
 	end
- 	if malice.where():distance(hospital_destination) > 30 then
+	if malice.where():distance(hospital_destination) > 30 then
 		return malice.notify("Hospital waypoint not reached. Get within 30 metres.")
 	end
 	local interior_id = current_interior_id()
 	if interior_id <= 0 or not hospital_seen[interior_id] then
 		return malice.notify("Hospital not verified: enter a registered hospital interior before handoff.")
 	end
-	if not game.IS_PED_IN_ANY_VEHICLE(incident.ped, false, false, false)
-		or game.GET_VEHICLE_PED_IS_USING(incident.ped, false) ~= ambulance then
+	local patient = incident.ped
+	if not game.IS_PED_IN_ANY_VEHICLE(patient, false, false, false)
+		or game.GET_VEHICLE_PED_IS_USING(patient, false) ~= ambulance then
 		return malice.notify("The assigned patient must still be inside your EMS ambulance.")
 	end
-	local patient = incident.ped
+	if distance(patient) > 12.0 then
+		return malice.notify("Park near the hospital entrance before starting patient transfer.")
+	end
+	hospital_transfer_busy = true
+	patient_row:set("Hospital transfer in progress | waiting for patient exit")
+	malice.notify("Hospital transfer started. Waiting for patient to exit the ambulance safely.")
 	game.TASK_LEAVE_ANY_VEHICLE(patient, 0, 0)
-	local record = patient_records[patient] or {}
-	record.condition = "HANDOFF COMPLETE"
-	record.bleeding = false
-	record.bleed_next_tick = nil
-	record.handed_off_at = malice.now()
-	record.hospital_stage = "ADMITTED"
-	record.hospital_treatment_complete = false
-	patient_records[patient] = record
-	hospital_patient = patient
-	career.handoffs = career.handoffs + 1
-	career.admissions = career.admissions + 1
-	career.trauma_kits = math.min(6, career.trauma_kits + 2)
-	career.cpr_kits = math.min(3, career.cpr_kits + 1)
-	persist()
-	remove_incident()
-	if hospital_mark then hospital_mark:remove() hospital_mark = nil end
-	hospital_destination = nil
-	set_status(5)
-	patient_row:set("Hospital admission in progress")
-	if hospital_patient_row then hospital_patient_row:set("Admitted | Awaiting hospital treatment") end
-	malice.send("malice-medical:handoff", ("EMS-%02d"):format(unit_number), patient, "admitted")
-	malice.notify("EMS: patient admitted at registered hospital interior. Complete hospital treatment before discharge.")
+	malice.run(function()
+		local transferred = false
+		for elapsed = 1, 8 do
+			malice.wait(1)
+			if not alive(patient) or incident == nil or incident.ped ~= patient then break end
+			if not game.IS_PED_IN_ANY_VEHICLE(patient, false, false, false)
+				and distance(patient) <= 12.0 then
+				transferred = true
+				break
+			end
+		end
+		if not transferred then
+			hospital_transfer_busy = false
+			patient_row:set("Patient transfer failed | still in ambulance or out of range")
+			return malice.notify("Hospital transfer failed. Patient must exit the ambulance and remain within 12 metres. Reposition and retry.")
+		end
+		local record = patient_records[patient] or {}
+		record.condition = "HANDOFF COMPLETE"
+		record.bleeding = false
+		record.bleed_next_tick = nil
+		record.handed_off_at = malice.now()
+		record.hospital_stage = "ADMITTED"
+		record.hospital_treatment_complete = false
+		patient_records[patient] = record
+		hospital_patient = patient
+		career.handoffs = career.handoffs + 1
+		career.admissions = career.admissions + 1
+		career.trauma_kits = math.min(6, career.trauma_kits + 2)
+		career.cpr_kits = math.min(3, career.cpr_kits + 1)
+		persist()
+		remove_incident()
+		if hospital_mark then hospital_mark:remove() hospital_mark = nil end
+		hospital_destination = nil
+		set_status(5)
+		patient_row:set("Hospital admission in progress")
+		if hospital_patient_row then hospital_patient_row:set("Admitted | Awaiting hospital treatment") end
+		malice.send("malice-medical:handoff", ("EMS-%02d"):format(unit_number), patient, "admitted")
+		hospital_transfer_busy = false
+		malice.notify("Patient transfer confirmed. Hospital admission recorded. Complete treatment before discharge.")
+	end)
 end
-
 
 local function begin_hospital_treatment()
 	if hospital_treatment_busy then return malice.notify("Hospital treatment is already in progress.") end
@@ -787,6 +815,7 @@ malice.on("unload", function()
 	transmitting = false
 	care_busy = false
 	hospital_treatment_busy = false
+	hospital_transfer_busy = false
 	hospital_patient = nil
 	offer = nil
 	remove_incident()
