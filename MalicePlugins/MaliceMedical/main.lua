@@ -173,7 +173,10 @@ local function examine_patient()
 	local hp, max_hp = health_of(target)
 	if not hp then return malice.notify("Patient vitals are unavailable.") end
 	local ratio = hp / max_hp
- 	local injury = ratio <= 0.25 and "Major trauma suspected"
+	local condition = ratio <= 0.25 and "CRITICAL"
+		or ratio <= 0.50 and "SERIOUS"
+		or ratio <= 0.75 and "MODERATE" or "MINOR"
+	local injury = ratio <= 0.25 and "Major trauma suspected"
 		or ratio <= 0.50 and "Significant injury suspected"
 		or ratio <= 0.75 and "Minor injury suspected" or "Stable / monitor"
 	local bleeding = ratio <= 0.35
@@ -186,6 +189,7 @@ local function examine_patient()
 		injury = injury,
 		bleeding = previous.bleeding == true or bleeding,
 		bleeding_checked = malice.now(),
+		bleed_next_tick = previous.bleed_next_tick or (bleeding and malice.now() + 8 or nil),
 		last_treatment = previous.last_treatment,
 		examined_at = malice.now(),
 	}
@@ -394,6 +398,23 @@ malice.every(1, function()
 	if offer and malice.now() > offer.expires then
 		offer = nil
 		malice.notify("Dispatch: offer expired.")
+	end
+	if incident and alive(incident.ped) then
+		local record = patient_records[incident.ped]
+		if record and record.bleeding and record.bleed_next_tick and malice.now() >= record.bleed_next_tick then
+			local hp, max_hp = health_of(incident.ped)
+			if hp and hp > 1 then
+				local reduced = math.max(1, hp - math.max(1, math.floor(max_hp * 0.025)))
+				game.SET_ENTITY_HEALTH(incident.ped, reduced, me(), false, false)
+				record.bleed_next_tick = malice.now() + 8
+				record.health = reduced
+				record.condition = reduced / max_hp <= 0.25 and "CRITICAL" or "DETERIORATING"
+				patient_records[incident.ped] = record
+				malice.notify("EMS ALERT: patient condition deteriorating from simulated blood loss.")
+			else
+				record.bleed_next_tick = malice.now() + 8
+			end
+		end
 	end
 	if incident and not alive(incident.ped) then
 		remove_incident()
