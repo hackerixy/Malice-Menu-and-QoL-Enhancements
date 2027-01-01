@@ -570,7 +570,7 @@ local function complete_hospital_handoff()
 		local transferred = false
 		for elapsed = 1, 8 do
 			malice.wait(1)
-			if not alive(patient) or incident == nil or incident.ped ~= patient then break end
+			if not on_duty or not alive(patient) or incident == nil or incident.ped ~= patient then break end
 			if not game.IS_PED_IN_ANY_VEHICLE(patient, false, false, false)
 				and distance(patient) <= 12.0 then
 				transferred = true
