@@ -21,11 +21,14 @@ jobs:
       - name: Install Lua 5.4 and ZIP
         run: |
           sudo apt-get update
-          sudo apt-get install -y lua5.4 zip
+          sudo apt-get install -y lua5.4 zip espeak ffmpeg
 
       - name: Validate Lua syntax
         run: |
           luac5.4 -p MalicePlugins/MaliceMedical/main.lua
+
+      - name: Generate EMS radio voice clips
+        run: bash MalicePlugins/MaliceMedical/build_audio.sh MalicePlugins/MaliceMedical/audio
 
       - name: Build installable plugin ZIP
         run: |
