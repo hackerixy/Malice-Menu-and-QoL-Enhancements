@@ -23,6 +23,8 @@ local career = {
 	examinations = math.max(0, math.tointeger(saved.examinations) or 0),
 	patients = math.max(0, math.tointeger(saved.patients) or 0),
 	handoffs = math.max(0, math.tointeger(saved.handoffs) or 0),
+	trauma_kits = math.max(0, math.tointeger(saved.trauma_kits) or 6),
+	cpr_kits = math.max(0, math.tointeger(saved.cpr_kits) or 3),
 }
 local role_index = math.max(1, math.min(#roles, math.tointeger(saved.role) or 1))
 local channel_index = math.max(1, math.min(#channels, math.tointeger(saved.channel) or 1))
@@ -50,6 +52,7 @@ local function persist()
 		shifts = career.shifts, calls = career.calls,
 		examinations = career.examinations, patients = career.patients,
 		handoffs = career.handoffs,
+		trauma_kits = career.trauma_kits, cpr_kits = career.cpr_kits,
 		role = role_index, channel = channel_index, unit = unit_number,
 	})
 end
@@ -286,6 +289,8 @@ end
 local function begin_patient_care(kind)
 	if not on_duty then return malice.notify("Go on duty first.") end
 	if care_busy then return malice.notify("A patient-care procedure is already in progress.") end
+	if kind == "CPR" and career.cpr_kits <= 0 then return malice.notify("No CPR kits left. Restock at a hospital handoff.") end
+	if kind ~= "CPR" and career.trauma_kits <= 0 then return malice.notify("No trauma kits left. Restock at a hospital handoff.") end
 	local target = nearest_care_target()
 	if not target then return malice.notify("No patient close enough for treatment.") end
 	if distance(target) > 3.0 then return malice.notify("Move within 3 metres of the patient.") end
@@ -331,6 +336,7 @@ local function begin_patient_care(kind)
 			game.REVIVE_INJURED_PED(target)
 			game.SET_ENTITY_HEALTH(target, math.max(25, math.floor(game.GET_ENTITY_MAX_HEALTH(target, false) * 0.30)), me(), false, false)
 			if alive(target) then
+				career.cpr_kits = math.max(0, career.cpr_kits - 1)
 				if not patient_records[target] then career.patients = career.patients + 1 end
 				record = patient_records[target] or {}
 				record.last_treatment = malice.now()
@@ -350,6 +356,7 @@ local function begin_patient_care(kind)
 				game.SET_ENTITY_HEALTH(target, restored, me(), false, false)
 				local actual_hp = health_of(target)
 				if actual_hp and actual_hp > hp then
+					career.trauma_kits = math.max(0, career.trauma_kits - 1)
 					if not patient_records[target] then career.patients = career.patients + 1 end
 					record = patient_records[target] or {}
 					record.last_treatment = malice.now()
@@ -410,6 +417,8 @@ local function complete_hospital_handoff()
 	record.handed_off_at = malice.now()
 	patient_records[patient] = record
 	career.handoffs = career.handoffs + 1
+	career.trauma_kits = math.min(6, career.trauma_kits + 2)
+	career.cpr_kits = math.min(3, career.cpr_kits + 1)
 	persist()
 	remove_incident()
 	if hospital_mark then hospital_mark:remove() hospital_mark = nil end
@@ -455,6 +464,7 @@ menu.button("Examine nearest patient", examine_patient)
 menu.button("Apply field treatment / control bleeding", function() begin_patient_care("Field treatment") end)
 menu.button("Perform CPR / resuscitation", function() begin_patient_care("CPR") end)
 care_row = menu.info("Patient care", "Idle")
+local supplies_row = menu.info("Medical supplies", "")
 menu.button("Close active incident", close_call)
 patient_row = menu.info("Active patient", "No active patient")
 exam_row = menu.info("Last examination", last_exam)
@@ -545,6 +555,7 @@ malice.every(1, function()
 	end
 	stats_row:set(("Shifts %d | Calls %d | Patients %d | Exams %d | Handoffs %d"):format(
 		career.shifts, career.calls, career.patients, career.examinations, career.handoffs))
+	supplies_row:set(("Trauma kits: %d | CPR kits: %d"):format(career.trauma_kits, career.cpr_kits))
 end)
 
 malice.on("unload", function()
