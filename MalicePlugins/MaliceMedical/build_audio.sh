@@ -23,6 +23,7 @@ make_clip on_scene en-us+m3 "EMS unit on scene. Begin patient assessment."
 make_clip transport en-us+m3 "Patient loaded. Transporting to hospital."
 make_clip hospital en-us+f3 "Hospital arrival. Patient handoff pending."
 make_clip backup en-us+m3 "Backup medical unit responding to your location."
+make_clip critical en-us+m3 "Patient condition critical. Requesting advanced medical support."
 
 for n in 1 2 3 4 5; do
   if [ "$n" -eq 1 ]; then word="one minute"; else word="$n minutes"; fi
