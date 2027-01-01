@@ -301,16 +301,38 @@ local function load_patient()
 	malice.run(function()
 		-- Use the game's vehicle-entry task rather than teleporting the patient into a seat.
 		game.TASK_ENTER_VEHICLE(target, ambulance, 12000, seat, 1.0, 1)
+		local loading_failure
 		local loaded = malice.wait_until(function()
-			return not on_duty or not alive(target)
-				or game.GET_PED_IN_VEHICLE_SEAT(ambulance, seat) == target
-			end, 12)
+			if not on_duty or not alive(target) or not incident or incident.ped ~= target then
+				loading_failure = "The duty shift or active patient changed."
+				return true
+			end
+			if not ambulance or not malice.exists(ambulance) then
+				loading_failure = "The EMS ambulance is no longer available."
+				return true
+			end
+			if malice.where():distance(malice.where(ambulance)) > 12.0 then
+				loading_failure = "Move back beside the ambulance to supervise loading."
+				return true
+			end
+			local current_speed = game.GET_ENTITY_SPEED(ambulance)
+			if current_speed and current_speed > 1.0 then
+				loading_failure = "The ambulance started moving during patient loading."
+				return true
+			end
+			return game.GET_PED_IN_VEHICLE_SEAT(ambulance, seat) == target
+		end, 12)
 		patient_loading_busy = false
+		if loading_failure then
+			patient_row:set("Patient loading cancelled | " .. loading_failure)
+			return malice.notify("Patient loading cancelled: %s", loading_failure)
+		end
 		if not on_duty or not alive(target) or not incident or incident.ped ~= target then
 			patient_row:set("Patient loading cancelled")
 			return malice.notify("Patient loading cancelled: the incident or patient is no longer active.")
 		end
-		if not loaded or game.GET_PED_IN_VEHICLE_SEAT(ambulance, seat) ~= target then
+		if not loaded or not ambulance or not malice.exists(ambulance)
+			or game.GET_PED_IN_VEHICLE_SEAT(ambulance, seat) ~= target then
 			patient_row:set("Assisted loading failed | reposition ambulance")
 			return malice.notify("Patient could not enter the ambulance. Check the rear access and try again.")
 		end
