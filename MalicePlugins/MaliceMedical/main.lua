@@ -226,6 +226,10 @@ end
 remove_stretcher = function()
 	if stretcher_patient and malice.exists(stretcher_patient) then
 		local drop = stretcher and malice.exists(stretcher) and malice.where(stretcher) or malice.where(stretcher_patient)
+		if stretcher_loaded_in_ambulance and ambulance and malice.exists(ambulance) then
+			local ok, at = pcall(game.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS, ambulance, vec(0, -3.0, 0))
+			if ok and at then drop = at end
+		end
 		pcall(game.DETACH_ENTITY, stretcher_patient, false, true)
 		pcall(game.SET_ENTITY_COLLISION, stretcher_patient, true, true, false)
 		pcall(game.SET_ENTITY_COORDS, stretcher_patient, drop, false, false, false, false, 0.0)
@@ -333,7 +337,8 @@ end
 local function load_stretcher_into_ambulance()
 	if not on_duty then return malice.notify("Go on duty first.") end
 	if not ambulance or not malice.exists(ambulance) then return malice.notify("Deploy an EMS ambulance first.") end
-	if not stretcher or not malice.exists(stretcher) or not stretcher_patient or not alive(stretcher_patient) then
+	if not stretcher or not malice.exists(stretcher) or not stretcher_patient or not alive(stretcher_patient)
+		or not incident or incident.ped ~= stretcher_patient then
 		return malice.notify("Deploy the stretcher and secure the active patient on it first.")
 	end
 	if not game.IS_ENTITY_ATTACHED_TO_ENTITY(stretcher_patient, stretcher) then
@@ -1248,20 +1253,22 @@ local function complete_hospital_handoff()
 		local transferred = false
 		local failure_reason = "Patient did not exit the ambulance within 12 seconds."
 		if using_stretcher then
-			local stretcher_drop = game.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(ambulance, vec(0, -3.0, 0))
 			game.DETACH_ENTITY(stretcher, false, true)
-			game.SET_ENTITY_COORDS(stretcher, stretcher_drop, false, false, false, false, 0.0)
-			local patient_drop = game.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(stretcher, vec(0, 0, 0.78))
-			game.DETACH_ENTITY(patient, false, true)
-			game.SET_ENTITY_COLLISION(patient, true, true, false)
-			game.SET_ENTITY_COORDS(patient, patient_drop, false, false, false, false, 0.0)
-			transferred = not game.IS_ENTITY_ATTACHED_TO_ENTITY(patient, stretcher)
-				and not game.IS_PED_IN_ANY_VEHICLE(patient, false, false, false)
-			if transferred then
-				stretcher_patient = nil
-				stretcher_loaded_in_ambulance = false
+			if game.IS_ENTITY_ATTACHED_TO_ENTITY(stretcher, ambulance) then
+				failure_reason = "Stretcher could not be safely unloaded from the ambulance."
 			else
-				failure_reason = "Patient could not be safely detached from the stretcher."
+				stretcher_loaded_in_ambulance = false
+				local stretcher_drop = game.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(ambulance, vec(0, -3.0, 0))
+				game.SET_ENTITY_COORDS(stretcher, stretcher_drop, false, false, false, false, 0.0)
+				local patient_drop = game.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(stretcher, vec(0, 0, 0.78))
+				game.DETACH_ENTITY(patient, false, true)
+				game.SET_ENTITY_COLLISION(patient, true, true, false)
+				game.SET_ENTITY_COORDS(patient, patient_drop, false, false, false, false, 0.0)
+				local patient_attached = game.IS_ENTITY_ATTACHED_TO_ENTITY(patient, stretcher)
+				transferred = not patient_attached and not game.IS_PED_IN_ANY_VEHICLE(patient, false, false, false)
+				if transferred then stretcher_patient = nil
+				elseif not patient_attached then stretcher_patient = nil end
+				if not transferred then failure_reason = "Patient could not be safely detached from the stretcher." end
 			end
 		else
 			game.TASK_LEAVE_VEHICLE(patient, ambulance, 0, 0, 0)
