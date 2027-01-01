@@ -46,3 +46,9 @@
 - Added persistent career XP and six game-progression ranks: Cadet, EMT, Paramedic, Senior Paramedic, Medical Supervisor and Field Training Officer. XP rewards are attached to shifts, call assignment, successful field treatment/CPR, hospital admission and discharge.
 - Hardened the L3 + Circle menu combo with a 0.45-second debounce to avoid accidental double toggles from both controller-button callbacks.
 - These are gameplay progression and local plugin event features, not real-world EMS certification, online dispatch or live voice communications.
+
+### Next expansion batch (implemented; runtime validation pending)
+
+- Primary-survey snapshots now record health ratio/tier, responsiveness state, circulation risk band, simulated bleeding flag and timestamp. The last ten snapshots for the active/last examined patient can be browsed from Field Medical Care. These are gameplay indicators only; no real pulse, blood pressure, respiratory rate or oxygen saturation is inferred.
+- Career rank now controls trauma/CPR kit capacity. Hospital handoff replenishment respects the rank cap, and a manual resupply action refills the unlocked loadout only inside a registered hospital interior.
+- Radio adds an eight-entry priority alert queue for matching-channel inbound radio, dispatch and unit-status traffic, with previous/next/clear controls and canned 10-4, en-route and 10-7 status-code transmissions. Alerts remain local to Malice plugin events.
