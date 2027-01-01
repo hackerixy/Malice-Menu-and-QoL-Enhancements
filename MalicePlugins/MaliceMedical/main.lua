@@ -430,7 +430,20 @@ local function check_stretcher_carry_support()
 
 	-- Probe the game's optimal configs and request their assets. This never
 	-- starts TASK_CARRIABLE; pressing again later checks async load completion.
+	local model_ok, model_hash = pcall(game.GET_ENTITY_MODEL, stretcher)
 	local state_ok, state = pcall(game.GET_CARRIABLE_ENTITY_STATE, stretcher)
+	local crew_parts = {}
+	for index, member in ipairs(crew) do
+		if alive(member) then
+			local distance_ok, metres = pcall(function()
+				return malice.where(member):distance(malice.where(stretcher))
+			end)
+			crew_parts[#crew_parts + 1] = ("%d:%s"):format(index,
+				distance_ok and ("%.1fm"):format(metres) or "distance-unavailable")
+		else
+			crew_parts[#crew_parts + 1] = ("%d:unavailable"):format(index)
+		end
+	end
 	local config_parts, load_parts = {}, {}
 	for index = 0, 3 do
 		local config_ok, config = pcall(game._GET_OPTIMAL_CARRY_CONFIG, stretcher, index)
@@ -448,8 +461,9 @@ local function check_stretcher_carry_support()
 	end
 	local state_text = state_ok and tostring(state) or "unavailable"
 	local configs_text, loads_text = table.concat(config_parts, ", "), table.concat(load_parts, ", ")
-	malice.log("EMS gurney diagnostic: entity=%s carriable=%s state=%s optimal_configs={%s} config_loads={%s}",
-		tostring(stretcher), tostring(carriable), state_text, configs_text, loads_text)
+	malice.log("EMS gurney diagnostic: entity=%s model=%s carriable=%s state=%s crew_distances={%s} optimal_configs={%s} config_loads={%s}",
+		tostring(stretcher), model_ok and tostring(model_hash) or "unavailable",
+		tostring(carriable), state_text, table.concat(crew_parts, ", "), configs_text, loads_text)
 	if carriable then
 		malice.notify("GURNEY CHECK | carriable YES | state %s | config load results logged. No carry task started.", state_text)
 	else
