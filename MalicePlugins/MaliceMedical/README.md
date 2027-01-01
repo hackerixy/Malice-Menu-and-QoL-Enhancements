@@ -64,3 +64,10 @@ The SDK's own `MalicePlugins/sdk/tools/send.py` can also be used to send a singl
 ## Compatibility and safety
 
 This plugin is built against the SDK included in this repository. It has not yet been run on a PS5 or validated against a live GTA VI game session. Treatment and CPR procedures use documented game natives but still require PS5 in-game verification. The generated SDK task library does not expose `TASK_PLAY_ANIM`, so no CPR animation is claimed or faked. Hospital verification is only as trustworthy as the manually registered interior allowlist; it is not automatic hospital-name/building recognition. Supply restocking is tied to a successful registered-interior handoff. Stretcher handling, safe transfer animations, ambulance AI, physical bed props, advanced hospital care and actual voice communications remain subsequent implementation tasks. Bleeding and injury labels are gameplay simulation inferred from the NPC health ratio, not anatomical diagnosis or real medical assessment. Bleeding simulation is only applied to an accepted active dispatch after patient examination. Do not interpret these labels as a complete medical diagnosis.
+
+
+## Custom EMS interface and quick controls
+
+The primary EMS interface is a plugin-owned custom panel styled after Malice PD's in-game settings UI. Open or close it with **L3 + Circle**. Use D-pad Up/Down to move, Cross to select, and Circle or D-pad Left to go back. The panel groups duty/unit controls, dispatch, radio, field medical care, ambulance operations, the emergency department, and career/patient records. The original Malice plugin page remains available as a fallback.
+
+Radio shortcuts work without opening the panel while on duty and with the radio monitor enabled: hold **L1** and press **Square** (request backup), **Triangle** (patient critical), **Cross** (transporting), or **Circle** (unit available). Holding L1 alone remains the local PTT indicator/cue; this is not microphone capture or online voice. Dispatch offers still use D-pad Right to accept and D-pad Left to decline.
