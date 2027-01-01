@@ -135,6 +135,146 @@ static int object_submit(uint64_t hash, const float* at, float fx, float fy, voi
 	                                                                                       (ObjectCallbacks){{0}});
 }
 
+
+/* Plugin-owned object creation. Reuses the Object Spooner's verified engine queue and pool lookup,
+ * but returns an entity handle through the plugin host instead of the menu's local selection list. */
+typedef struct PluginObject {
+	int phase, ticks, skips, result;
+	uint64_t hash;
+	float at[3], fx, fy;
+	intptr_t skip[64];
+	Entity entity;
+	bool cancel;
+	_Alignas(16) uint32_t out[8];
+} PluginObject;
+static PluginObject s_plugin_object;
+static int s_object_owner; /* 0 idle, 1 menu spooner, 2 plugin host */
+
+static void object_heading_vector(float heading, float* fx, float* fy)
+{
+	const float pi = 3.14159265358979323846f, half = 1.57079632679489661923f;
+	float a = -heading * 0.01745329251994329577f;
+	while (a > pi) a -= 2.0f * pi;
+	while (a < -pi) a += 2.0f * pi;
+	float sign = 1.0f;
+	if (a > half) { a = pi - a; sign = -1.0f; }
+	else if (a < -half) { a = -pi - a; sign = -1.0f; }
+	float a2 = a * a, a4 = a2 * a2, a6 = a4 * a2;
+	*fx = a * (1.0f - a2 / 6.0f + a4 / 120.0f - a6 / 5040.0f);
+	*fy = sign * (1.0f - a2 / 2.0f + a4 / 24.0f - a6 / 720.0f);
+}
+int plugin_object_make(uint64_t hash, const float* at, float heading)
+{
+	PluginObject* s = &s_plugin_object;
+	if (s_object_owner || s->phase || s->result) return 0;
+	if (!(nat2(NATIVE_0xF848F103C6D37271, hash, 0) & 1)) return -1;
+	s->hash = hash;
+	memcpy(s->at, at, sizeof s->at);
+	object_heading_vector(heading, &s->fx, &s->fy);
+	s->phase = 1;
+	s->ticks = s->skips = 0;
+	s->result = 0;
+	s->cancel = false;
+	memset(&s->entity, 0, sizeof s->entity);
+	memset(s->out, 0, sizeof s->out);
+	s_object_owner = 2;
+	nat2(NATIVE_REQUEST_MODEL, hash, 0);
+	return 1;
+}
+int plugin_object_made(uint64_t out[2])
+{
+	PluginObject* s = &s_plugin_object;
+	if (!s->result) return 0;
+	int result = s->result;
+	if (result > 0) {
+		out[0] = s->entity.slot[0];
+		out[1] = s->entity.slot[1];
+	}
+	s->result = 0;
+	memset(&s->entity, 0, sizeof s->entity);
+	s_object_owner = 0;
+	return result;
+}
+void plugin_object_cancel(void)
+{
+	PluginObject* s = &s_plugin_object;
+	s->cancel = true;
+	if (!s->phase) {
+		if (s->result > 0) plugin_object_delete(s->entity.slot);
+		s->result = 0;
+		s_object_owner = 0;
+	}
+}
+bool plugin_object_delete(const uint64_t id[2])
+{
+	Entity e = {{id[0], id[1]}};
+	intptr_t body = object_resolve(&e);
+	if (!body) return false;
+	((void (*)(intptr_t))(uintptr_t)GAME_ENTITY_DELETE)(body);
+	return true;
+}
+static void plugin_object_tick(void)
+{
+	PluginObject* s = &s_plugin_object;
+	if (!s->phase) return;
+	if (s->cancel && s->phase == 1) {
+		nat2(NATIVE_0xD742B065B5269106, s->hash, 0);
+		s->phase = 0;
+		s_object_owner = 0;
+		return;
+	}
+	++s->ticks;
+	if (s->phase == 1) {
+		if (!(nat2(NATIVE_0x622A2E49ED7C4747, s->hash, 0) & 1)) {
+			if (s->ticks % 30 == 0) nat2(NATIVE_REQUEST_MODEL, s->hash, 0);
+			if (s->ticks < 180) return;
+			goto failed;
+		}
+		s->skips = 0;
+		while (s->skips < 64) {
+			intptr_t old = object_find(s->hash, s->at, 1000.0f, s->skip, s->skips);
+			if (!old) break;
+			s->skip[s->skips++] = old;
+		}
+		/* More than 64 identical nearby objects makes identity ambiguous; fail closed. */
+		if (s->skips == 64 && object_find(s->hash, s->at, 1000.0f, s->skip, s->skips)) goto failed;
+		int sent = object_submit(s->hash, s->at, s->fx, s->fy, s->out);
+		if (sent >= 0) {
+			s->phase = 2;
+			s->ticks = 0;
+			return;
+		}
+		if (s->ticks < 180) return; /* queue full: retry without submitting a second request */
+		goto failed;
+	}
+	{
+		intptr_t object = object_find(s->hash, s->at, 3.0f, s->skip, s->skips);
+		if (object) {
+			Entity made = {{0, 0}};
+			((void (*)(intptr_t, uint64_t*, int))(uintptr_t)GAME_HANDLE_FROM_ENTITY)(object, made.slot, 2);
+			if (object_resolve(&made)) {
+				nat4(ON_TO_GROUND, made.slot[0], made.slot[1], 0, 0);
+				nat2(NATIVE_0xD742B065B5269106, s->hash, 0);
+				s->phase = 0;
+				if (s->cancel) {
+					plugin_object_delete(made.slot);
+					s_object_owner = 0;
+				} else {
+					s->entity = made;
+					s->result = 1;
+				}
+				return;
+			}
+		}
+		if (s->ticks < 300) return;
+	}
+failed:
+	nat2(NATIVE_0xD742B065B5269106, s->hash, 0);
+	s->phase = 0;
+	if (s->cancel) s_object_owner = 0;
+	else s->result = -1;
+}
+
 static char* text_append(char* out, const char* text)
 {
 	while ((*out = *text++)) ++out;
@@ -170,7 +310,7 @@ static void object_spawn_tick(Entity me, intptr_t mine)
 	int request = g_obReq;
 	g_obReq = 0;
 	if (request) {
-		if (s.phase || s_objN >= OBJECTS || request > OBJECT_ROWS) {
+		if (s.phase || s_objN >= OBJECTS || request > OBJECT_ROWS || s_object_owner) {
 			hook_sound(0xc9206cac);
 		} else {
 			s.row = request - 1;
@@ -182,6 +322,7 @@ static void object_spawn_tick(Entity me, intptr_t mine)
 				nat2(NATIVE_REQUEST_MODEL, s.hash, 0);
 				s.ticks = 0;
 				s.phase = 1;
+				s_object_owner = 1;
 			}
 		}
 	}
@@ -228,6 +369,7 @@ static void object_spawn_tick(Entity me, intptr_t mine)
 				g_obTicks = s.ticks;
 				nat2(NATIVE_0xD742B065B5269106, s.hash, 0);
 				s.phase = 0;
+				s_object_owner = 0;
 				hook_sound(0x45021b6f);
 				return;
 			}
@@ -237,6 +379,7 @@ static void object_spawn_tick(Entity me, intptr_t mine)
 	++g_obFail;
 	nat2(NATIVE_0xD742B065B5269106, s.hash, 0);
 	s.phase = 0;
+	s_object_owner = 0;
 	hook_sound(0xc9206cac);
 }
 
@@ -256,6 +399,7 @@ static void object_tick(void)
 	intptr_t mine = veh_resolve(&me);
 	if (!mine) return;
 	object_spawn_tick(me, mine);
+	plugin_object_tick();
 
 	int act = g_obAct;
 	g_obAct = 0;
