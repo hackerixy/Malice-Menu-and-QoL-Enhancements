@@ -290,7 +290,7 @@ local function examine_patient()
 end
 
 local function examine_self()
-	local player = me()
+	local player = malice.me()
 	local hp, max_hp = health_of(player)
 	if not hp then return malice.notify("Your health data is unavailable.") end
 	local ratio = hp / max_hp
@@ -367,7 +367,7 @@ local function begin_patient_care(kind)
 			-- These are documented SDK natives. CPR animation is intentionally not faked:
 			-- TASK_PLAY_ANIM is not exposed by this SDK's generated task library.
 			game.REVIVE_INJURED_PED(target)
-			game.SET_ENTITY_HEALTH(target, math.max(25, math.floor(game.GET_ENTITY_MAX_HEALTH(target, false) * 0.30)), me(), false, false)
+			game.SET_ENTITY_HEALTH(target, math.max(25, math.floor(game.GET_ENTITY_MAX_HEALTH(target, false) * 0.30)), malice.me(), false, false)
 			if alive(target) then
 				career.cpr_kits = math.max(0, career.cpr_kits - 1)
 				if not patient_records[target] then career.patients = career.patients + 1 end
@@ -386,7 +386,7 @@ local function begin_patient_care(kind)
 				malice.notify("Treatment stopped: patient vitals are unavailable.")
 			else
 				local restored = math.min(max_hp, hp + math.max(15, math.floor(max_hp * 0.20)))
-				game.SET_ENTITY_HEALTH(target, restored, me(), false, false)
+				game.SET_ENTITY_HEALTH(target, restored, malice.me(), false, false)
 				local actual_hp = health_of(target)
 				if actual_hp and actual_hp > hp then
 					career.trauma_kits = math.max(0, career.trauma_kits - 1)
@@ -583,7 +583,7 @@ malice.every(1, function()
 			local hp, max_hp = health_of(incident.ped)
 			if hp and hp > 1 then
 				local reduced = math.max(1, hp - math.max(1, math.floor(max_hp * 0.025)))
-				game.SET_ENTITY_HEALTH(incident.ped, reduced, me(), false, false)
+				game.SET_ENTITY_HEALTH(incident.ped, reduced, malice.me(), false, false)
 				record.bleed_next_tick = malice.now() + 8
 				record.health = reduced
 				record.condition = reduced / max_hp <= 0.25 and "CRITICAL" or "DETERIORATING"
