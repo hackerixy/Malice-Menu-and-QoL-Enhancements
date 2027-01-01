@@ -73,7 +73,7 @@ static intptr_t object_resolve(Entity* e)
 }
 
 /* Nearest object of a model around a point, leaving out the ones in skip. */
-static intptr_t object_find(uint64_t hash, const float* at, float range, const intptr_t* skip, int skips)
+static __attribute__((minsize)) intptr_t object_find(uint64_t hash, const float* at, float range, const intptr_t* skip, int skips)
 {
 	uint8_t* pool = *(uint8_t**)(uintptr_t)OB_POOL;
 	if (!pool) return 0;
@@ -106,7 +106,7 @@ typedef struct ObjectCallbacks {
 	uint64_t none[16];
 } ObjectCallbacks;
 
-static int object_submit(uint64_t hash, const float* at, float fx, float fy, void* out)
+static __attribute__((minsize)) int object_submit(uint64_t hash, const float* at, float fx, float fy, void* out)
 {
 	static _Alignas(32) uint8_t r[0x100];
 	static _Alignas(16) uint8_t none[16];
@@ -150,7 +150,7 @@ static ObjectSpawnState s_spawn;
 static _Alignas(16) uint32_t s_spawn_out[16][8];
 static unsigned s_spawn_next_out;
 
-static void object_heading_vector(float heading, float* fx, float* fy)
+static __attribute__((minsize)) void object_heading_vector(float heading, float* fx, float* fy)
 {
 	const float pi = 3.14159265f, half = 1.57079633f;
 	float a = -heading * 0.01745329252f;
@@ -163,7 +163,7 @@ static void object_heading_vector(float heading, float* fx, float* fy)
 	*fx = a * (1.0f - q / 6.0f + q2 / 120.0f - q2 * q / 5040.0f);
 	*fy = sign * (1.0f - q / 2.0f + q2 / 24.0f - q2 * q / 720.0f);
 }
-int plugin_object_make(uint64_t hash, const float* at, float heading)
+__attribute__((minsize)) int plugin_object_make(uint64_t hash, const float* at, float heading)
 {
 	if (s_spawn.owner || s_spawn.phase || s_spawn.result) return 0;
 	if (!(nat2(NATIVE_0xF848F103C6D37271, hash, 0) & 1)) return -1;
@@ -179,7 +179,7 @@ int plugin_object_make(uint64_t hash, const float* at, float heading)
 	nat2(NATIVE_REQUEST_MODEL, hash, 0);
 	return 1;
 }
-int plugin_object_made(uint64_t out[2])
+__attribute__((minsize)) int plugin_object_made(uint64_t out[2])
 {
 	if (!s_spawn.result) return 0;
 	int result = s_spawn.result;
@@ -192,7 +192,7 @@ int plugin_object_made(uint64_t out[2])
 	memset(&s_spawn.entity, 0, sizeof s_spawn.entity);
 	return result;
 }
-bool plugin_object_delete(const uint64_t id[2])
+__attribute__((minsize)) bool plugin_object_delete(const uint64_t id[2])
 {
 	Entity e = {{id[0], id[1]}};
 	intptr_t body = object_resolve(&e);
@@ -200,7 +200,7 @@ bool plugin_object_delete(const uint64_t id[2])
 	((void (*)(intptr_t))(uintptr_t)GAME_ENTITY_DELETE)(body);
 	return true;
 }
-void plugin_object_cancel(void)
+__attribute__((minsize)) void plugin_object_cancel(void)
 {
 	s_spawn.cancel = true;
 	if (!s_spawn.phase) {
@@ -209,7 +209,6 @@ void plugin_object_cancel(void)
 		s_spawn.owner = 0;
 	}
 }
-bool plugin_object_busy(void) { return s_spawn.owner == 2; }
 
 static char* text_append(char* out, const char* text)
 {
