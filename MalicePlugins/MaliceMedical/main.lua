@@ -2206,7 +2206,7 @@ end)
 -- The prompt is attached to the aimed-at injured NPC. All vitals shown here are
 -- gameplay estimates derived from GTA health, not real clinical measurements.
 patient_ui.open = false
-patient_ui.target
+patient_ui.target = nil
 patient_ui.selected = 1
 patient_ui.actions = {}
 patient_ui.panel = malice.panel(0.655, 0.49, 0.33, 0.31, {
