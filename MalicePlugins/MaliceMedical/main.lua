@@ -1692,10 +1692,10 @@ patient_row = menu.info("Active patient", "No active patient")
 exam_row = menu.info("Last examination", last_exam)
 stats_row = menu.info("Shift statistics", "")
 
-local radio_hud = malice.text("", 0.02, 0.08, {
+radio_hud = malice.text("", 0.02, 0.08, {
 	size = 27, color = 0x9fe6ff, outline = true
 })
-local radio_hint = malice.text("", 0.02, 0.12, {
+radio_hint = malice.text("", 0.02, 0.12, {
 	size = 23, color = 0xffffff, outline = true
 })
 
@@ -2251,7 +2251,7 @@ for i = 1, 3 do
 	})
 end
 
-patient_ui.patient_ui.aimed_injured_patient = function()
+patient_ui.aimed_injured_patient = function()
 	if not on_duty then return nil end
 	local target = malice.aimed_at()
 	if not valid_person(target) or distance(target) > 10.0 then return nil end
@@ -2307,7 +2307,7 @@ patient_ui.close = function()
 	pad.take()
 end
 
-patient_ui.helpers.patient_ui.helpers.order_medical_staff = function(index, target, role, task)
+patient_ui.helpers.order_medical_staff = function(index, target, role, task)
 	if not on_duty then return malice.notify("Go on duty first.") end
 	if not valid_person(target) then return malice.notify("No valid patient selected.") end
 	local member = crew[index]
