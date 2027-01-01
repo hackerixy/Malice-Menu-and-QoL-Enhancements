@@ -73,7 +73,7 @@ static intptr_t object_resolve(Entity* e)
 }
 
 /* Nearest object of a model around a point, leaving out the ones in skip. */
-static __attribute__((minsize)) intptr_t object_find(uint64_t hash, const float* at, float range, const intptr_t* skip, int skips)
+static intptr_t object_find(uint64_t hash, const float* at, float range, const intptr_t* skip, int skips)
 {
 	uint8_t* pool = *(uint8_t**)(uintptr_t)OB_POOL;
 	if (!pool) return 0;
@@ -106,7 +106,7 @@ typedef struct ObjectCallbacks {
 	uint64_t none[16];
 } ObjectCallbacks;
 
-static __attribute__((minsize)) int object_submit(uint64_t hash, const float* at, float fx, float fy, void* out)
+static int object_submit(uint64_t hash, const float* at, float fx, float fy, void* out)
 {
 	static _Alignas(32) uint8_t r[0x100];
 	static _Alignas(16) uint8_t none[16];
@@ -135,81 +135,6 @@ static __attribute__((minsize)) int object_submit(uint64_t hash, const float* at
 	                                                                                       (ObjectCallbacks){{0}});
 }
 
-
-/* One serialized object request shared by the menu spooner and plugin host. */
-typedef struct ObjectSpawnState {
-	int phase, row, ticks, skips, owner, result;
-	uint64_t hash;
-	float at[3], fx, fy;
-	uint32_t* out;
-	intptr_t skip[8];
-	Entity entity;
-	bool cancel;
-} ObjectSpawnState;
-static ObjectSpawnState s_spawn;
-static _Alignas(16) uint32_t s_spawn_out[16][8];
-static unsigned s_spawn_next_out;
-
-static __attribute__((minsize)) void object_heading_vector(float heading, float* fx, float* fy)
-{
-	const float pi = 3.14159265f, half = 1.57079633f;
-	float a = -heading * 0.01745329252f;
-	while (a > pi) a -= 2.0f * pi;
-	while (a < -pi) a += 2.0f * pi;
-	float sign = 1.0f;
-	if (a > half) { a = pi - a; sign = -1.0f; }
-	else if (a < -half) { a = -pi - a; sign = -1.0f; }
-	float q = a * a, q2 = q * q;
-	*fx = a * (1.0f - q / 6.0f + q2 / 120.0f - q2 * q / 5040.0f);
-	*fy = sign * (1.0f - q / 2.0f + q2 / 24.0f - q2 * q / 720.0f);
-}
-__attribute__((minsize)) int plugin_object_make(uint64_t hash, const float* at, float heading)
-{
-	if (s_spawn.owner || s_spawn.phase || s_spawn.result) return 0;
-	if (!(nat2(NATIVE_0xF848F103C6D37271, hash, 0) & 1)) return -1;
-	s_spawn.hash = hash;
-	memcpy(s_spawn.at, at, sizeof s_spawn.at);
-	object_heading_vector(heading, &s_spawn.fx, &s_spawn.fy);
-	s_spawn.phase = 1;
-	s_spawn.owner = 2;
-	s_spawn.ticks = s_spawn.skips = 0;
-	s_spawn.result = 0;
-	s_spawn.cancel = false;
-	memset(&s_spawn.entity, 0, sizeof s_spawn.entity);
-	nat2(NATIVE_REQUEST_MODEL, hash, 0);
-	return 1;
-}
-__attribute__((minsize)) int plugin_object_made(uint64_t out[2])
-{
-	if (!s_spawn.result) return 0;
-	int result = s_spawn.result;
-	if (result > 0) {
-		out[0] = s_spawn.entity.slot[0];
-		out[1] = s_spawn.entity.slot[1];
-	}
-	s_spawn.result = 0;
-	s_spawn.owner = 0;
-	memset(&s_spawn.entity, 0, sizeof s_spawn.entity);
-	return result;
-}
-__attribute__((minsize)) bool plugin_object_delete(const uint64_t id[2])
-{
-	Entity e = {{id[0], id[1]}};
-	intptr_t body = object_resolve(&e);
-	if (!body) return false;
-	((void (*)(intptr_t))(uintptr_t)GAME_ENTITY_DELETE)(body);
-	return true;
-}
-__attribute__((minsize)) void plugin_object_cancel(void)
-{
-	s_spawn.cancel = true;
-	if (!s_spawn.phase) {
-		if (s_spawn.result > 0) plugin_object_delete(s_spawn.entity.slot);
-		s_spawn.result = 0;
-		s_spawn.owner = 0;
-	}
-}
-
 static char* text_append(char* out, const char* text)
 {
 	while ((*out = *text++)) ++out;
@@ -231,112 +156,88 @@ static void object_label(void)
 
 static void object_spawn_tick(Entity me, intptr_t mine)
 {
-	ObjectSpawnState* s = &s_spawn;
+	static struct {
+		int phase, row, ticks, skips;
+		uint64_t hash;
+		float at[3];
+		uint32_t* out;
+		intptr_t skip[8];
+	} s;
+	/* The engine writes here when it gets to the request, so a late answer
+	 * must not land in the next request's result. */
+	static _Alignas(16) uint32_t out[16][8];
+	static unsigned next_out;
 	int request = g_obReq;
 	g_obReq = 0;
 	if (request) {
-		if (s->phase || s->owner || s_objN >= OBJECTS || request > OBJECT_ROWS) {
+		if (s.phase || s_objN >= OBJECTS || request > OBJECT_ROWS) {
 			hook_sound(0xc9206cac);
 		} else {
-			s->row = request - 1;
-			s->hash = kObjects[s->row].hash;
-			if (!(nat2(NATIVE_0xF848F103C6D37271, s->hash, 0) & 1)) {
+			s.row = request - 1;
+			s.hash = kObjects[s.row].hash;
+			if (!(nat2(NATIVE_0xF848F103C6D37271, s.hash, 0) & 1)) {
 				++g_obFail;
 				hook_sound(0xc9206cac);
 			} else {
-				s->owner = 1;
-				s->phase = 1;
-				s->ticks = s->skips = 0;
-				s->cancel = false;
-				nat2(NATIVE_REQUEST_MODEL, s->hash, 0);
+				nat2(NATIVE_REQUEST_MODEL, s.hash, 0);
+				s.ticks = 0;
+				s.phase = 1;
 			}
 		}
 	}
-	if (!s->phase) return;
-	if (s->owner == 2 && s->cancel && s->phase == 1) {
-		nat2(NATIVE_0xD742B065B5269106, s->hash, 0);
-		s->phase = 0;
-		s->owner = 0;
-		return;
-	}
+	if (!s.phase) return;
 	(void)me;
 	static uint32_t waited;
 	if (!beat(&waited)) return;
-	++s->ticks;
-	if (s->phase == 1) {
-		if (nat2(NATIVE_0x622A2E49ED7C4747, s->hash, 0) & 1) {
-			if (s->owner == 1) {
-				const float* f = (const float*)(mine + 0x50);
-				float n = esp_sqrt(f[0] * f[0] + f[1] * f[1]);
-				float yaw = object_spot(mine, s->at);
-				s->at[2] += 0.5f;
-				s->fx = n > 0.01f ? f[0] / n : 0.0f;
-				s->fy = n > 0.01f ? f[1] / n : 1.0f;
-				(void)yaw;
-			}
-			for (s->skips = 0; s->skips < 8; ++s->skips) {
-				intptr_t old = object_find(s->hash, s->at, 1000.0f, s->skip, s->skips);
+	++s.ticks;
+	if (s.phase == 1) {
+		if (nat2(NATIVE_0x622A2E49ED7C4747, s.hash, 0) & 1) {
+			const float* f = (const float*)(mine + 0x50);
+			float n = esp_sqrt(f[0] * f[0] + f[1] * f[1]);
+			object_spot(mine, s.at);
+			s.at[2] += 0.5f;
+			for (s.skips = 0; s.skips < 8; ++s.skips) {
+				intptr_t old = object_find(s.hash, s.at, 1000.0f, s.skip, s.skips);
 				if (!old) break;
-				s->skip[s->skips] = old;
+				s.skip[s.skips] = old;
 			}
-			if (s->owner == 2 && s->skips == 8 && object_find(s->hash, s->at, 1000.0f, s->skip, s->skips)) goto failed;
-			s->out = s_spawn_out[s_spawn_next_out++ & 15];
-			memset(s->out, 0, sizeof s_spawn_out[0]);
-			int sent = object_submit(s->hash, s->at, s->fx, s->fy, s->out);
-			if (s->owner == 1) g_obSent = sent;
+			s.out = out[next_out++ & 15];
+			memset(s.out, 0, sizeof out[0]);
+			int sent = object_submit(s.hash, s.at, n > 0.01f ? f[0] / n : 0.0f, n > 0.01f ? f[1] / n : 1.0f, s.out);
+			g_obSent = sent;
 			if (sent >= 0) {
-				s->phase = 2;
-				s->ticks = 0;
+				s.phase = 2;
+				s.ticks = 0;
 				return;
 			}
-		} else if (s->ticks % 30 == 0)
-			nat2(NATIVE_REQUEST_MODEL, s->hash, 0);
-		if (s->ticks < 180) return;
+		} else if (s.ticks % 30 == 0)
+			nat2(NATIVE_REQUEST_MODEL, s.hash, 0);
+		if (s.ticks < 180) return;
 	} else {
-		intptr_t object = object_find(s->hash, s->at, 3.0f, s->skip, s->skips);
+		intptr_t object = object_find(s.hash, s.at, 3.0f, s.skip, s.skips);
 		if (object) {
-			Entity made = {{0, 0}};
-			((void (*)(intptr_t, uint64_t*, int))(uintptr_t)GAME_HANDLE_FROM_ENTITY)(object, made.slot, 2);
-			if (object_resolve(&made)) {
-				nat4(ON_TO_GROUND, made.slot[0], made.slot[1], 0, 0);
-				nat2(NATIVE_0xD742B065B5269106, s->hash, 0);
-				s->phase = 0;
-				if (s->owner == 2) {
-					if (s->cancel) {
-						plugin_object_delete(made.slot);
-						s->owner = 0;
-					} else {
-						s->entity = made;
-						s->result = 1;
-					}
-				} else {
-					Spooned* o = &s_obj[s_objN];
-					*o = (Spooned){.row = s->row, .frozen = g_obFreeze != 0};
-					o->e = made;
-					if (o->frozen) ped3(ON_FREEZE, o->e, 1);
-					g_obSel = ++s_objN;
-					object_label();
-					++g_obMade;
-					g_obTicks = s->ticks;
-					s->owner = 0;
-					hook_sound(0x45021b6f);
-				}
+			Spooned* o = &s_obj[s_objN];
+			*o = (Spooned){.row = s.row, .frozen = g_obFreeze != 0};
+			((void (*)(intptr_t, uint64_t*, int))(uintptr_t)GAME_HANDLE_FROM_ENTITY)(object, o->e.slot, 2);
+			if (veh_valid(o->e)) {
+				nat4(ON_TO_GROUND, o->e.slot[0], o->e.slot[1], 0, 0);
+				if (o->frozen) ped3(ON_FREEZE, o->e, 1);
+				g_obSel = ++s_objN;
+				object_label();
+				++g_obMade;
+				g_obTicks = s.ticks;
+				nat2(NATIVE_0xD742B065B5269106, s.hash, 0);
+				s.phase = 0;
+				hook_sound(0x45021b6f);
 				return;
 			}
 		}
-		if (s->ticks < 300) return;
+		if (s.ticks < 300) return;
 	}
-failed:
-	nat2(NATIVE_0xD742B065B5269106, s->hash, 0);
-	s->phase = 0;
-	if (s->owner == 2) {
-		if (s->cancel) s->owner = 0;
-		else s->result = -1;
-	} else {
-		s->owner = 0;
-		++g_obFail;
-		hook_sound(0xc9206cac);
-	}
+	++g_obFail;
+	nat2(NATIVE_0xD742B065B5269106, s.hash, 0);
+	s.phase = 0;
+	hook_sound(0xc9206cac);
 }
 
 static void object_drop(int index)
