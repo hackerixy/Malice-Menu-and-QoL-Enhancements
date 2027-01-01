@@ -326,6 +326,10 @@ void plugins_tick(void)
 			if (!g_plugins.request) job_end();
 		}
 		if (s_job.what == IDLE && put_away()) return;
+		if (s_host->busy()) {
+			s_host->tick(clock_now(), g_plPad);
+			return;
+		}
 		off = false;
 		s_host->stop(s_job.what == IDLE);
 		s_job.what = IDLE;
