@@ -17,12 +17,12 @@ make_clip() {
 }
 
 # Two distinct radio voices: dispatcher and field medic.
-make_clip incoming.wav en-us+f3 "Dispatch. New medical call. Check your screen."
-make_clip dispatch.wav en-us+f3 "EMS unit assigned. Priority one. Proceed to patient."
-make_clip on_scene.wav en-us+m3 "EMS unit on scene. Begin patient assessment."
-make_clip transport.wav en-us+m3 "Patient loaded. Transporting to hospital."
-make_clip hospital.wav en-us+f3 "Hospital arrival. Patient handoff pending."
-make_clip backup.wav en-us+m3 "Backup medical unit responding to your location."
+make_clip incoming en-us+f3 "Dispatch. New medical call. Check your screen."
+make_clip dispatch en-us+f3 "EMS unit assigned. Priority one. Proceed to patient."
+make_clip on_scene en-us+m3 "EMS unit on scene. Begin patient assessment."
+make_clip transport en-us+m3 "Patient loaded. Transporting to hospital."
+make_clip hospital en-us+f3 "Hospital arrival. Patient handoff pending."
+make_clip backup en-us+m3 "Backup medical unit responding to your location."
 
 for n in 1 2 3 4 5; do
   if [ "$n" -eq 1 ]; then word="one minute"; else word="$n minutes"; fi
