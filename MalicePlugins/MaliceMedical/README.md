@@ -12,6 +12,7 @@ A standalone EMS job plugin for Malice Menu, written for the Malice Lua 5.4 plug
 - Dispatch offers based on nearby NPCs with reduced health.
 - EMS ambulance deployment, map marker, patient loading into an available passenger seat and transport status.
 - Hospital route using the player's GPS waypoint, arrival-radius check and patient handoff tracking.
+- Consumable trauma and CPR kits; successful procedures consume supplies, and completed handoffs restock a limited amount.
 - Accept / decline dispatch using D-pad right / left.
 - GPS objective marker for an accepted call.
 - Patient examination with severity triage, suspected-trauma classification and a health-based bleeding-risk indicator.
@@ -44,4 +45,4 @@ The SDK's own `MalicePlugins/sdk/tools/send.py` can also be used to send a singl
 
 ## Compatibility and safety
 
-This plugin is built against the SDK included in this repository. It has not yet been run on a PS5 or validated against a live GTA VI game session. The new treatment and CPR procedures use documented game natives but still require PS5 in-game verification. The generated SDK task library does not expose `TASK_PLAY_ANIM`, so no CPR animation is claimed or faked. The hospital handoff currently trusts the player's selected GPS waypoint; it does not independently identify hospital buildings or verify a hospital interior. Stretcher handling, ambulance AI and actual voice communications remain subsequent implementation tasks. Bleeding and injury labels are gameplay simulation inferred from the NPC health ratio, not anatomical diagnosis or real medical assessment. Bleeding simulation is only applied to an accepted active dispatch after patient examination. Do not interpret these labels as a complete medical diagnosis.
+This plugin is built against the SDK included in this repository. It has not yet been run on a PS5 or validated against a live GTA VI game session. The new treatment and CPR procedures use documented game natives but still require PS5 in-game verification. The generated SDK task library does not expose `TASK_PLAY_ANIM`, so no CPR animation is claimed or faked. The hospital handoff currently trusts the player's selected GPS waypoint; it does not independently identify hospital buildings or verify a hospital interior. Supply restocking is tied to that handoff action. Stretcher handling, ambulance AI and actual voice communications remain subsequent implementation tasks. Bleeding and injury labels are gameplay simulation inferred from the NPC health ratio, not anatomical diagnosis or real medical assessment. Bleeding simulation is only applied to an accepted active dispatch after patient examination. Do not interpret these labels as a complete medical diagnosis.
