@@ -213,14 +213,23 @@ local function request_call()
 	if #nearby == 0 then
 		return malice.notify("Dispatch: no injured civilians detected nearby.")
 	end
-	local p = nearby[1].ped
-	local hp, max_hp = health_of(p)
+	table.sort(nearby, function(a, b)
+		local ar, br = a.hp / a.max, b.hp / b.max
+		if ar == br then return a.distance < b.distance end
+		return ar < br
+	end)
+	local selected = nearby[1]
+	local p, hp, max_hp = selected.ped, selected.hp, selected.max
+	local ratio = hp / max_hp
+	local priority = ratio <= 0.25 and "PRIORITY 1 - CRITICAL"
+		or ratio <= 0.50 and "PRIORITY 2 - URGENT"
+		or ratio <= 0.75 and "PRIORITY 3 - ROUTINE" or "PRIORITY 4 - LOW"
 	offer = {
-		ped = p, hp = hp, max = max_hp,
+		ped = p, hp = hp, max = max_hp, priority = priority,
 		expires = malice.now() + 25,
 	}
 	local street = malice.street(malice.where(p)) or "Unknown location"
-	malice.notify("EMS Dispatch: injured person reported near %s. D-pad RIGHT accept, LEFT decline.", street)
+	malice.notify("EMS %s: injured person near %s. D-pad RIGHT accept, LEFT decline.", priority, street)
 	malice.sound("good")
 end
 
@@ -234,14 +243,15 @@ local function accept_call()
 		ped = o.ped,
 		created = malice.now(),
 		stage = "En route",
+		priority = o.priority,
 		lost = 0,
 		mark = malice.mark(o.ped, {style = "objective", icon = "npc_target"}),
 	}
 	career.calls = career.calls + 1
 	set_status(2)
 	persist()
-	malice.send("malice-medical:dispatch", ("EMS-%02d"):format(unit_number), incident.ped, "accepted")
-	malice.notify("Dispatch: %s %02d assigned. Proceed to the patient.", roles[role_index], unit_number)
+	malice.send("malice-medical:dispatch", ("EMS-%02d"):format(unit_number), incident.ped, incident.priority)
+	malice.notify("Dispatch: %s %02d assigned. %s. Proceed to the patient.", roles[role_index], unit_number, incident.priority)
 end
 
 local function examine_patient()
