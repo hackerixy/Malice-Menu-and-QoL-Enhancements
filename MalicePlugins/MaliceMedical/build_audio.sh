@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-OUT="\${1:-MalicePlugins/MaliceMedical/audio}"
+OUT="${1:-MalicePlugins/MaliceMedical/audio}"
 mkdir -p "$OUT"
 
 make_clip() {
