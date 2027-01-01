@@ -1,6 +1,6 @@
-/* People and cars for plugins: one at a time, made the same way as the bodyguards and the flung cars. */
+/* Plugin-owned people, cars and objects. */
 
-/* 1 on its way, 0 busy with another one, -1 the game has no such person or car */
+/* 1 accepted, 0 busy, -1 invalid model or unsupported entity kind */
 int thing_make(int kind, uint64_t model, const float at[3], float heading)
 {
 	if (s_thing.phase || s_thing.result) return 0;
@@ -11,7 +11,7 @@ int thing_make(int kind, uint64_t model, const float at[3], float heading)
 	}
 	if (kind < 0 || kind > 1) return -1;
 	if (!(nat2(NATIVE_0xF848F103C6D37271, model, 0) & 1) ||
-	    !(nat2(car ? NATIVE_IS_MODEL_A_VEHICLE : NATIVE_IS_MODEL_A_PED, model, 0) & 1))
+	    !(nat2(kind == 1 ? NATIVE_IS_MODEL_A_VEHICLE : NATIVE_IS_MODEL_A_PED, model, 0) & 1))
 		return -1;
 	s_thing.kind = kind;
 	s_thing.drop = false;
