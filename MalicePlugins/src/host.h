@@ -17,7 +17,7 @@
 #define PLUGIN_PANELS 24                /* boxes behind the texts */
 #define PLUGIN_LETTERS 16              /* events from one plugin to the others that are on their way */
 #define PLUGIN_PATH 64                 /* a file in a plugin's folder */
-#define HOST_VERSION 12
+#define HOST_VERSION 11
 
 typedef struct HostGame {
 	uint64_t base;                                              /* where the game is in memory */
@@ -27,7 +27,7 @@ typedef struct HostGame {
 	int (*near)(int cars, float range, uint64_t (*out)[2], int most); /* people or cars around the player, nearest first */
 	uint32_t seed;
 	/* one person or car at a time: 1 accepted, 0 busy, -1 no such model; then 0 not yet, 1 made, -1 failed */
-	int (*make)(int kind, uint64_t model, const float at[3], float heading); /* 0 person, 1 car, 2 object */
+	int (*make)(int car, uint64_t model, const float at[3], float heading);
 	int (*made)(uint64_t out[2]);
 	void (*cancel)(void);
 	bool (*remove)(const uint64_t id[2]);
