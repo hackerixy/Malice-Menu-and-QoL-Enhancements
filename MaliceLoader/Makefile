@@ -20,7 +20,7 @@ build/menu_syms.h: $(MENU_ELF)
 	   for s in $(MENU_SYMS); do \
 	       v=`$(NM) $(MENU_ELF) | awk -v s=$$s '$$3 == s { print $$1 }'`; \
 	       [ -n "$$v" ] || { echo "missing symbol $$s in $(MENU_ELF)" >&2; exit 1; }; \
-	       echo "#define MENU_SYM_$$s 0x$\{v}ul"; \
+	       echo "#define MENU_SYM_$$s 0x${v}ul"; \
 	   done; } > $@
 
 # ELFDR starts payload execution at e_entry, so explicitly point it at main().
