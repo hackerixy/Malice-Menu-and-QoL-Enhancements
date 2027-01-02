@@ -63,25 +63,20 @@ static void say(const char *format, ...)
 
 static bool open_report(void)
 {
-	static const char *const paths[] = {
-		"/data/malice_check.log",
-		"/user/data/malice_check.log",
-		"/tmp/malice_check.log"
-	};
+	/* Canonical destination requested for the PS5 diagnostic report. */
+	static const char *const report_path = "/data/malice-check.log";
 	int last_error = 0;
-	for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); ++i) {
-		errno = 0;
-		FILE *f = fopen(paths[i], "w");
-		if (f) {
-			g_log = f;
-			g_log_path = paths[i];
-			return true;
-		}
-		last_error = errno;
+	errno = 0;
+	FILE *f = fopen(report_path, "w");
+	if (f) {
+		g_log = f;
+		g_log_path = report_path;
+		return true;
 	}
+	last_error = errno;
 	char message[256];
 	snprintf(message, sizeof(message),
-	         "Malice Check cannot create its report (errno %d). Check /data access and payload permissions.", last_error);
+	         "Malice Check cannot create /data/malice-check.log (errno %d). Check /data access and payload permissions.", last_error);
 	notify(message);
 	return false;
 }
@@ -337,8 +332,26 @@ int main(void)
 	fclose(g_log);
 	g_log = NULL;
 
+	/* Reopen the exact path and verify the completed report is non-empty. */
+	FILE *verify = fopen("/data/malice-check.log", "rb");
+	if (!verify) {
+		notify("Malice Check FAILED: could not reopen /data/malice-check.log");
+		return 2;
+	}
+	if (fseek(verify, 0, SEEK_END) != 0) {
+		fclose(verify);
+		notify("Malice Check FAILED: could not inspect /data/malice-check.log");
+		return 3;
+	}
+	long report_bytes = ftell(verify);
+	fclose(verify);
+	if (report_bytes <= 0) {
+		notify("Malice Check FAILED: /data/malice-check.log is empty");
+		return 4;
+	}
+
 	char message[220];
-	snprintf(message, sizeof(message), "Malice Check v2 complete. Report saved: %s", g_log_path);
+	snprintf(message, sizeof(message), "Malice Check saved and verified: /data/malice-check.log (%ld bytes)", report_bytes);
 	notify(message);
 	return 0;
 }
