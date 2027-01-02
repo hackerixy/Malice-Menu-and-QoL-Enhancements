@@ -81,10 +81,69 @@ jobs:
             readelf -h "$elf" | grep -q 'Advanced Micro Devices X86-64'
             entry="$(readelf -h "$elf" | awk '/Entry point address:/ {print $4}')"
             test -n "$entry"
-            test "$entry" != "0x0"
-            echo "$elf entry point: $entry"
+            start="$(readelf -s "$elf" | awk '$NF == "_start" { print "0x"$2; exit }')"
+            test -n "$start"
+            test "$entry" = "$start"
+            echo "$elf SDK _start entry point: $entry"
           done
-          readelf -s MaliceCheck/MaliceElfDrTest.elf | grep -Eq '[[:space:]]main$'
+          readelf -s MaliceCheck/MaliceElfDrTest.elf | grep -Eq '[[:space:]]__crt_start
+          mkdir -p dist
+          cp MaliceLoader/MaliceLoader.elf dist/MaliceLoader.elf
+          cp MaliceCheck/MaliceCheck.elf dist/MaliceCheck.elf
+          cp MaliceCheck/MaliceElfDrTest.elf dist/MaliceElfDrTest.elf
+          sha256sum dist/MaliceLoader.elf dist/MaliceCheck.elf dist/MaliceElfDrTest.elf > dist/SHA256SUMS
+          echo "ELFDR test size: $(wc -c < dist/MaliceElfDrTest.elf) bytes"
+
+      - name: Upload Malice Loader artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MaliceLoader-256KB
+          path: |
+            dist/MaliceLoader.elf
+            dist/MaliceCheck.elf
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload isolated ELFDR test
+        uses: actions/upload-artifact@v4
+        with:
+          name: Malice-ELFDR-Test
+          path: |
+            dist/MaliceElfDrTest.elf
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
+          readelf -s MaliceCheck/MaliceElfDrTest.elf | grep -Eq '[[:space:]]main
+          mkdir -p dist
+          cp MaliceLoader/MaliceLoader.elf dist/MaliceLoader.elf
+          cp MaliceCheck/MaliceCheck.elf dist/MaliceCheck.elf
+          cp MaliceCheck/MaliceElfDrTest.elf dist/MaliceElfDrTest.elf
+          sha256sum dist/MaliceLoader.elf dist/MaliceCheck.elf dist/MaliceElfDrTest.elf > dist/SHA256SUMS
+          echo "ELFDR test size: $(wc -c < dist/MaliceElfDrTest.elf) bytes"
+
+      - name: Upload Malice Loader artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MaliceLoader-256KB
+          path: |
+            dist/MaliceLoader.elf
+            dist/MaliceCheck.elf
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload isolated ELFDR test
+        uses: actions/upload-artifact@v4
+        with:
+          name: Malice-ELFDR-Test
+          path: |
+            dist/MaliceElfDrTest.elf
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
           mkdir -p dist
           cp MaliceLoader/MaliceLoader.elf dist/MaliceLoader.elf
           cp MaliceCheck/MaliceCheck.elf dist/MaliceCheck.elf
