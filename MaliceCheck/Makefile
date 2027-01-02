@@ -3,9 +3,8 @@ $(error PS5_PAYLOAD_SDK is undefined)
 endif
 include $(PS5_PAYLOAD_SDK)/toolchain/prospero.mk
 
-# ELFDR transfers control to the ELF header's entry point. Set it explicitly.
 MaliceCheck.elf: source/main.c
-	$(CC) -std=gnu17 -O2 -Wall -Wextra -Wl,-e,main -o $@ source/main.c -lkernel_sys
+	$(CC) -std=gnu17 -O2 -Wall -Wextra -o $@ source/main.c -lkernel_sys
 
 # Minimal ELFDR launch probe: no networking, threads, or game-memory access.
 MaliceElfDrTest.elf: source/elfdr_test.c
