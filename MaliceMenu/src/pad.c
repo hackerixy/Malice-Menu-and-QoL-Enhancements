@@ -495,7 +495,7 @@ int pad_hook(int handle, uint32_t* pad)
 	if (taken) {
 		g_prevBack = (buttons >> 13) & 1;
 		g_prevOk = (buttons >> 14) & 1;
-		g_prevCombo = (raw.buttons & 0x8002) == 0x8002;
+		g_prevCombo = (raw.now & 0x8002) == 0x8002;
 		/* What is still held does not count as a new press afterwards. */
 		g_navHeld = (int)((buttons >> 4) & 1) | (int)((buttons >> 5) & 2);
 		g_lrHeld = (int)((buttons >> 7) & 1) | (int)((buttons >> 4) & 2);
@@ -503,7 +503,7 @@ int pad_hook(int handle, uint32_t* pad)
 	} else if (!g_ui_active) {
 		int back = (buttons >> 13) & 1, ok = (buttons >> 14) & 1;
 		bool back_edge = back && !g_prevBack, ok_edge = ok && !g_prevOk;
-		int combo = (raw.buttons & 0x8002) == 0x8002;
+		int combo = (raw.now & 0x8002) == 0x8002;
 		static bool played;
 		bool playing = g_introPlay && !g_open;
 		if (playing && (back_edge || (combo && !g_prevCombo) || (uint32_t)g_frame - s_introAt > 900)) g_introPlay = 3;
