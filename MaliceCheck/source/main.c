@@ -482,7 +482,7 @@ int main(void)
 				serve_log(client);
 			} else if (strncmp(request, "POST /api/run ", 14) == 0) {
 				(void)run_diagnostics();
-				const char *msg = "{\\"ok\\":true,\\"state\\":\\"completed\\"}";
+				const char *msg = "{\"ok\":true,\"state\":\"completed\"}";
 				http_reply(client, 200, "OK", "application/json", msg, strlen(msg));
 			} else {
 				const char *msg = "Not found";
