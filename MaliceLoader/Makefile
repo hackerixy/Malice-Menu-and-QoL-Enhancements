@@ -23,9 +23,8 @@ build/menu_syms.h: $(MENU_ELF)
 	       printf '#define MENU_SYM_%s 0x%sul\n' "$$s" "$$v"; \
 	   done; } > $@
 
-# ELFDR starts payload execution at e_entry, so explicitly point it at main().
 MaliceLoader.elf: source/main.c source/radio.c source/radio.h source/menu_blob.S source/plugins.inc source/memory.inc source/memory_stub.S build/menu_syms.h $(MENU_ELF) $(PLUGINS_ELF)
-	$(CC) $(CFLAGS) -Wl,-e,main -DMENU_ELF='"$(abspath $(MENU_ELF))"' -o $@ source/main.c source/radio.c source/menu_blob.S source/memory_stub.S -lkernel_sys
+	$(CC) $(CFLAGS) -DMENU_ELF='"$(abspath $(MENU_ELF))"' -o $@ source/main.c source/radio.c source/menu_blob.S source/memory_stub.S -lkernel_sys
 
 MaliceAutoLoader.elf: source/main.c source/radio.c source/radio.h source/menu_blob.S source/plugins.inc source/memory.inc source/memory_stub.S build/menu_syms.h $(MENU_ELF) $(PLUGINS_ELF)
 	$(CC) $(CFLAGS) -Wl,-e,main -DAUTO_START -DMENU_ELF='"$(abspath $(MENU_ELF))"' -o $@ source/main.c source/radio.c source/menu_blob.S source/memory_stub.S -lkernel_sys
