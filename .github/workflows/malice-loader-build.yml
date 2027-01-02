@@ -1,0 +1,93 @@
+name: Malice Loader - 256 KB plugin support
+
+on:
+  push:
+    branches: [malice-medical]
+    paths:
+      - "MaliceLoader/**"
+      - "MaliceMenu/**"
+      - "MalicePlugins/src/**"
+      - "MalicePlugins/Makefile"
+      - ".github/workflows/malice-loader-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-loader:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install LLVM toolchains and build dependencies
+        run: |
+          wget -qO- https://apt.llvm.org/llvm.sh | sudo bash -s -- 22
+          sudo apt-get update
+          sudo apt-get install -y clang-18 lld-18 clang-22 lld-22 llvm-22 lua5.4 zip curl jq
+
+      - name: Download and install PS5 payload SDK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/ps5-payload-dev/sdk/releases/latest > "$RUNNER_TEMP/sdk-release.json"
+          python3 - <<'PY'
+          import json, os, re
+          with open(os.path.join(os.environ["RUNNER_TEMP"], "sdk-release.json"), encoding="utf-8") as f:
+              release = json.load(f)
+          assets = [a for a in release.get("assets", []) if a.get("name") == "ps5-payload-sdk.zip"]
+          if len(assets) != 1:
+              raise SystemExit("Expected exactly one ps5-payload-sdk.zip in latest SDK release")
+          asset = assets[0]
+          url, digest = asset["browser_download_url"], asset.get("digest") or ""
+          if not url.startswith("https://github.com/ps5-payload-dev/sdk/releases/download/"):
+              raise SystemExit("Unexpected PS5 SDK download URL")
+          if not re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest):
+              raise SystemExit("PS5 SDK release does not publish a SHA-256 digest")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as out:
+              out.write(f"SDK_URL={url}\nSDK_SHA256={digest[7:]}\n")
+          print("Using PS5 Payload SDK", release["tag_name"])
+          PY
+          curl --fail --location --retry 3 "$SDK_URL" -o "$RUNNER_TEMP/ps5-payload-sdk.zip"
+          printf '%s  %s\n' "$SDK_SHA256" "$RUNNER_TEMP/ps5-payload-sdk.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/ps5-payload-sdk.zip" -d "$RUNNER_TEMP"
+          test -f "$RUNNER_TEMP/ps5-payload-sdk/toolchain/prospero.mk"
+          echo "PS5_PAYLOAD_SDK=$RUNNER_TEMP/ps5-payload-sdk" >> "$GITHUB_ENV"
+
+      - name: Build plugin host with 256 KB file staging
+        run: make -C MalicePlugins CLANG=clang-22 LD=ld.lld-22
+
+      - name: Validate medical plugin source
+        run: luac5.4 -p MalicePlugins/MaliceMedical/main.lua
+
+      - name: Build menu with expanded per-file limit
+        run: make -C MaliceMenu CLANG=clang-22 LD=ld.lld-22
+
+      - name: Build Malice Loader only (no AutoLoader)
+        run: |
+          make -C MaliceLoader MaliceLoader.elf \
+            CC="$PS5_PAYLOAD_SDK/bin/prospero-clang" \
+            NM="$PS5_PAYLOAD_SDK/bin/prospero-nm" \
+            MENU_ELF="$GITHUB_WORKSPACE/MaliceMenu/MaliceMenu.elf" \
+            PLUGINS="$GITHUB_WORKSPACE/MalicePlugins" \
+            MALICE_SRC="$GITHUB_WORKSPACE/MaliceMenu/src"
+
+      - name: Verify loader output
+        run: |
+          test -s MaliceLoader/MaliceLoader.elf
+          file MaliceLoader/MaliceLoader.elf
+          readelf -h MaliceLoader/MaliceLoader.elf | grep -q 'ELF64'
+          mkdir -p dist
+          cp MaliceLoader/MaliceLoader.elf dist/MaliceLoader.elf
+          sha256sum dist/MaliceLoader.elf > dist/SHA256SUMS
+
+      - name: Upload Malice Loader artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MaliceLoader-256KB
+          path: |
+            dist/MaliceLoader.elf
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
