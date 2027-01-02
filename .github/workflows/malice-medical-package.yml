@@ -33,7 +33,7 @@ jobs:
       - name: Build installable plugin ZIP
         run: |
           cd MalicePlugins
-          zip -r ../MaliceMedical-Full.zip MaliceMedical
+          zip -9 -r ../MaliceMedical-Full.zip MaliceMedical/main.lua MaliceMedical/audio
 
       - name: Upload installable plugin
         uses: actions/upload-artifact@v4
