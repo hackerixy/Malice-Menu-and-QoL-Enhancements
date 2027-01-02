@@ -56,6 +56,9 @@ jobs:
       - name: Build read-only MaliceCheck diagnostic
         run: make -C MaliceCheck MaliceCheck.elf CC="$PS5_PAYLOAD_SDK/bin/prospero-clang"
 
+      - name: Build minimal ELFDR startup probe
+        run: make -C MaliceCheck MaliceElfDrTest.elf CC="$PS5_PAYLOAD_SDK/bin/prospero-clang"
+
       - name: Build Malice Loader only (no AutoLoader)
         run: |
           make -C MaliceLoader MaliceLoader.elf \
@@ -65,20 +68,25 @@ jobs:
             PLUGINS="$GITHUB_WORKSPACE/MalicePlugins" \
             MALICE_SRC="$GITHUB_WORKSPACE/MaliceMenu/src"
 
-      - name: Verify loader and diagnostic outputs
+      - name: Verify ELF outputs
         run: |
           set -eu
           test -s MaliceLoader/MaliceLoader.elf
           test -s MaliceCheck/MaliceCheck.elf
-          file MaliceLoader/MaliceLoader.elf MaliceCheck/MaliceCheck.elf
-          readelf -h MaliceLoader/MaliceLoader.elf | grep -q 'ELF64'
-          readelf -h MaliceCheck/MaliceCheck.elf | grep -q 'ELF64'
-          readelf -h MaliceCheck/MaliceCheck.elf | grep -q 'FreeBSD'
+          test -s MaliceCheck/MaliceElfDrTest.elf
+          file MaliceLoader/MaliceLoader.elf MaliceCheck/MaliceCheck.elf MaliceCheck/MaliceElfDrTest.elf
+          for elf in MaliceLoader/MaliceLoader.elf MaliceCheck/MaliceCheck.elf MaliceCheck/MaliceElfDrTest.elf; do
+            readelf -h "$elf" | grep -q 'ELF64'
+            readelf -h "$elf" | grep -q 'FreeBSD'
+            readelf -h "$elf" | grep -q 'Advanced Micro Devices X86-64'
+          done
+          readelf -s MaliceCheck/MaliceElfDrTest.elf | grep -Eq '[[:space:]]main$'
           mkdir -p dist
           cp MaliceLoader/MaliceLoader.elf dist/MaliceLoader.elf
           cp MaliceCheck/MaliceCheck.elf dist/MaliceCheck.elf
-          sha256sum dist/MaliceLoader.elf dist/MaliceCheck.elf > dist/SHA256SUMS
-          echo "Diagnostic size: $(wc -c < dist/MaliceCheck.elf) bytes"
+          cp MaliceCheck/MaliceElfDrTest.elf dist/MaliceElfDrTest.elf
+          sha256sum dist/MaliceLoader.elf dist/MaliceCheck.elf dist/MaliceElfDrTest.elf > dist/SHA256SUMS
+          echo "ELFDR test size: $(wc -c < dist/MaliceElfDrTest.elf) bytes"
 
       - name: Upload Malice Loader artifact
         uses: actions/upload-artifact@v4
@@ -87,6 +95,16 @@ jobs:
           path: |
             dist/MaliceLoader.elf
             dist/MaliceCheck.elf
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload isolated ELFDR test
+        uses: actions/upload-artifact@v4
+        with:
+          name: Malice-ELFDR-Test
+          path: |
+            dist/MaliceElfDrTest.elf
             dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 30
