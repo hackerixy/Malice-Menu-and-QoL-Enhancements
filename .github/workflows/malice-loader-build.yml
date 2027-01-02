@@ -86,7 +86,8 @@ jobs:
             test "$entry" = "$start"
             echo "$elf SDK _start entry point: $entry"
           done
-          readelf -s MaliceCheck/MaliceElfDrTest.elf | grep -Eq '[[:space:]]__crt_start
+          readelf -s MaliceCheck/MaliceElfDrTest.elf | grep -Eq '[[:space:]]__crt_start$'
+          readelf -s MaliceCheck/MaliceElfDrTest.elf | grep -Eq '[[:space:]]main$'
           mkdir -p dist
           cp MaliceLoader/MaliceLoader.elf dist/MaliceLoader.elf
           cp MaliceCheck/MaliceCheck.elf dist/MaliceCheck.elf
