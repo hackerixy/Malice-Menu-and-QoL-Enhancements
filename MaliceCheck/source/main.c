@@ -431,20 +431,34 @@ static int start_remote_server(void)
 
 static void print_network_addresses(void)
 {
+	FILE *previous_log = g_log;
+	FILE *append_log = fopen("/data/malice-check.log", "a");
+	if (append_log) g_log = append_log;
 	struct ifaddrs *interfaces = NULL;
 	if (getifaddrs(&interfaces) != 0) {
 		say("remote dashboard: find PS5 IP manually in Settings > Network > Connection Status");
+		if (append_log) fclose(append_log);
+		g_log = previous_log;
 		return;
 	}
+	bool found = false;
 	for (struct ifaddrs *it = interfaces; it; it = it->ifa_next) {
 		if (!it->ifa_addr || it->ifa_addr->sa_family != AF_INET ||
 		    (it->ifa_flags & IFF_LOOPBACK)) continue;
 		struct sockaddr_in *a = (struct sockaddr_in *)it->ifa_addr;
 		char ip[INET_ADDRSTRLEN];
-		if (inet_ntop(AF_INET, &a->sin_addr, ip, sizeof(ip)))
-			say("PHONE DASHBOARD: http://%s:%d", ip, REMOTE_PORT);
+		if (inet_ntop(AF_INET, &a->sin_addr, ip, sizeof(ip))) {
+			char line[180];
+			snprintf(line, sizeof(line), "PHONE DASHBOARD: http://%s:%d", ip, REMOTE_PORT);
+			say("%s", line);
+			notify(line);
+			found = true;
+		}
 	}
+	if (!found) say("remote dashboard: no non-loopback IPv4 address found; check PS5 network settings");
 	freeifaddrs(interfaces);
+	if (append_log) fclose(append_log);
+	g_log = previous_log;
 }
 
 int main(void)
@@ -456,9 +470,9 @@ int main(void)
 		return run_diagnostics();
 	}
 	say("Malice Remote Diagnostics listening on port %d", REMOTE_PORT);
-	print_network_addresses();
-	notify("Malice Remote ready. Open the PS5 IP on your phone, port 8787.");
 	(void)run_diagnostics();
+	print_network_addresses();
+	notify("Malice Remote ready. Open the displayed PS5 IP on your phone, port 8787.");
 
 	for (;;) {
 		struct sockaddr_in client_addr;
