@@ -38,7 +38,7 @@ jobs:
       - name: Package Malice Medical plugin
         run: |
           cd MalicePlugins
-          zip -r ../MaliceMedical-Full.zip MaliceMedical
+          zip -9 -r ../MaliceMedical-Full.zip MaliceMedical/main.lua MaliceMedical/audio
 
       - name: Upload plugin host and Medical artifacts
         uses: actions/upload-artifact@v4
