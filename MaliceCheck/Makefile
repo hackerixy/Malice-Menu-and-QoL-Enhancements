@@ -8,7 +8,7 @@ MaliceCheck.elf: source/main.c
 
 # Minimal ELFDR launch probe: no networking, threads, or game-memory access.
 MaliceElfDrTest.elf: source/elfdr_test.c
-	$(CC) -std=gnu17 -O0 -Wall -Wextra -Wl,-e,main -o $@ source/elfdr_test.c -lkernel_sys
+	$(CC) -std=gnu17 -O0 -Wall -Wextra -o $@ source/elfdr_test.c -lkernel_sys
 
 clean:
 	rm -f MaliceCheck.elf MaliceElfDrTest.elf
