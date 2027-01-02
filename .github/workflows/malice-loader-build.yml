@@ -30,7 +30,7 @@ jobs:
 
       - name: Download and install PS5 payload SDK
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: \${{ github.token }}
         run: |
           release="$(gh api repos/ps5-payload-dev/sdk/releases/latest)"
           url="$(printf '%s' "$release" | jq -r '.assets[] | select(.name == "ps5-payload-sdk.zip") | .browser_download_url')"
@@ -42,7 +42,7 @@ jobs:
           printf '%s\n' "$digest" | grep -Eq '^sha256:[0-9a-fA-F]{64}$'
           echo "Downloading PS5 Payload SDK $tag"
           curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/ps5-payload-sdk.zip"
-          printf '%s  %s\n' "${digest#sha256:}" "$RUNNER_TEMP/ps5-payload-sdk.zip" | sha256sum --check
+          printf '%s  %s\n' "\${digest#sha256:}" "$RUNNER_TEMP/ps5-payload-sdk.zip" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/ps5-sdk-unpack"
           unzip -q "$RUNNER_TEMP/ps5-payload-sdk.zip" -d "$RUNNER_TEMP/ps5-sdk-unpack"
           mkfile="$(find "$RUNNER_TEMP/ps5-sdk-unpack" -path '*/toolchain/prospero.mk' -print -quit)"
@@ -74,15 +74,20 @@ jobs:
             PLUGINS="$GITHUB_WORKSPACE/MalicePlugins" \
             MALICE_SRC="$GITHUB_WORKSPACE/MaliceMenu/src"
 
-      - name: Verify loader output
+      - name: Verify loader and diagnostic outputs
         run: |
+          set -eu
           test -s MaliceLoader/MaliceLoader.elf
-          file MaliceLoader/MaliceLoader.elf
+          test -s MaliceCheck/MaliceCheck.elf
+          file MaliceLoader/MaliceLoader.elf MaliceCheck/MaliceCheck.elf
           readelf -h MaliceLoader/MaliceLoader.elf | grep -q 'ELF64'
+          readelf -h MaliceCheck/MaliceCheck.elf | grep -q 'ELF64'
+          readelf -h MaliceCheck/MaliceCheck.elf | grep -q 'FreeBSD'
           mkdir -p dist
           cp MaliceLoader/MaliceLoader.elf dist/MaliceLoader.elf
           cp MaliceCheck/MaliceCheck.elf dist/MaliceCheck.elf
           sha256sum dist/MaliceLoader.elf dist/MaliceCheck.elf > dist/SHA256SUMS
+          echo "Diagnostic size: $(wc -c < dist/MaliceCheck.elf) bytes"
 
       - name: Upload Malice Loader artifact
         uses: actions/upload-artifact@v4
