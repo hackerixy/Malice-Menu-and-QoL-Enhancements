@@ -31,29 +31,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/ps5-payload-dev/sdk/releases/latest > "$RUNNER_TEMP/sdk-release.json"
-          python3 - <<'PY'
-          import json, os, re
-          with open(os.path.join(os.environ["RUNNER_TEMP"], "sdk-release.json"), encoding="utf-8") as f:
-              release = json.load(f)
-          assets = [a for a in release.get("assets", []) if a.get("name") == "ps5-payload-sdk.zip"]
-          if len(assets) != 1:
-              raise SystemExit("Expected exactly one ps5-payload-sdk.zip in latest SDK release")
-          asset = assets[0]
-          url, digest = asset["browser_download_url"], asset.get("digest") or ""
-          if not url.startswith("https://github.com/ps5-payload-dev/sdk/releases/download/"):
-              raise SystemExit("Unexpected PS5 SDK download URL")
-          if not re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest):
-              raise SystemExit("PS5 SDK release does not publish a SHA-256 digest")
-          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as out:
-              out.write(f"SDK_URL={url}\nSDK_SHA256={digest[7:]}\n")
-          print("Using PS5 Payload SDK", release["tag_name"])
-          PY
-          curl --fail --location --retry 3 "$SDK_URL" -o "$RUNNER_TEMP/ps5-payload-sdk.zip"
-          printf '%s  %s\n' "$SDK_SHA256" "$RUNNER_TEMP/ps5-payload-sdk.zip" | sha256sum --check
-          unzip -q "$RUNNER_TEMP/ps5-payload-sdk.zip" -d "$RUNNER_TEMP"
-          test -f "$RUNNER_TEMP/ps5-payload-sdk/toolchain/prospero.mk"
-          echo "PS5_PAYLOAD_SDK=$RUNNER_TEMP/ps5-payload-sdk" >> "$GITHUB_ENV"
+          release="$(gh api repos/ps5-payload-dev/sdk/releases/latest)"
+          url="$(printf '%s' "$release" | jq -r '.assets[] | select(.name == "ps5-payload-sdk.zip") | .browser_download_url')"
+          digest="$(printf '%s' "$release" | jq -r '.assets[] | select(.name == "ps5-payload-sdk.zip") | .digest')"
+          tag="$(printf '%s' "$release" | jq -r '.tag_name')"
+          test -n "$url" && test "$url" != "null"
+          test -n "$digest" && test "$digest" != "null"
+          case "$url" in https://github.com/ps5-payload-dev/sdk/releases/download/*) ;; *) echo "Unexpected SDK URL"; exit 1 ;; esac
+          printf '%s\n' "$digest" | grep -Eq '^sha256:[0-9a-fA-F]{64}$'
+          echo "Downloading PS5 Payload SDK $tag"
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/ps5-payload-sdk.zip"
+          printf '%s  %s\n' "${digest#sha256:}" "$RUNNER_TEMP/ps5-payload-sdk.zip" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/ps5-sdk-unpack"
+          unzip -q "$RUNNER_TEMP/ps5-payload-sdk.zip" -d "$RUNNER_TEMP/ps5-sdk-unpack"
+          mkfile="$(find "$RUNNER_TEMP/ps5-sdk-unpack" -path '*/toolchain/prospero.mk' -print -quit)"
+          test -n "$mkfile"
+          sdk_root="$(dirname "$(dirname "$mkfile")")"
+          test -x "$sdk_root/bin/prospero-clang"
+          test -x "$sdk_root/bin/prospero-nm"
+          echo "PS5_PAYLOAD_SDK=$sdk_root" >> "$GITHUB_ENV"
+          echo "Installed SDK root: $sdk_root"
 
       - name: Build plugin host with 256 KB file staging
         run: make -C MalicePlugins CLANG=clang-22 LD=ld.lld-22
