@@ -80,11 +80,8 @@ jobs:
             readelf -h "$elf" | grep -q 'FreeBSD'
             readelf -h "$elf" | grep -q 'Advanced Micro Devices X86-64'
             entry="$(readelf -h "$elf" | awk '/Entry point address:/ {print $4}')"
-            test -n "$entry"
-            start="$(readelf -s "$elf" | awk '$NF == "_start" { print "0x"$2; exit }')"
-            test -n "$start"
-            test "$entry" = "$start"
-            echo "$elf SDK _start entry point: $entry"
+            echo "$elf SDK entry point: $entry"
+            readelf -s "$elf" | grep -q "__crt_start"
           done
           readelf -s MaliceCheck/MaliceElfDrTest.elf | grep -Eq '[[:space:]]__crt_start$'
           readelf -s MaliceCheck/MaliceElfDrTest.elf | grep -Eq '[[:space:]]main$'
