@@ -264,7 +264,7 @@ If your plugin needs something the plugin system can't do, ask on the [Discord](
 
 ## Limits
 
-- 16 plugins, 128 KB for each file, 16 KB of saved data for each plugin.
+- 16 plugins, 256 KB for each file, 16 KB of saved data for each plugin.
 - A plugin may use 704 KB of memory, and all of them together about 790 KB. A small one uses about 80 KB, a large police plugin about 460 KB.
 - A callback that runs for too long is stopped, so an endless loop does not freeze the game. Use `malice.run` for long jobs.
 - Files, the network and other programs can't be reached from a plugin.
