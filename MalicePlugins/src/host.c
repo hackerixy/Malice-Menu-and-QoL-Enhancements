@@ -47,7 +47,7 @@ static int s_running = -1;
 #define POOL_CLASS 0xa335058u
 #define POOL_GET 0x11f4e0u   /* (pool, bytes, alignment): locks by itself, 0 when there is no room */
 #define POOL_GIVE 0xa79580u  /* (pool, pointer) */
-#define FILE_ROOM 0x21000u   /* in the loader's place: one file, behind it a plugin's saved data */
+#define FILE_ROOM 0x41000u   /* 256 KB file staging room, behind it a plugin's saved data */
 #define SAVED_ROOM 0x4000u
 static char *s_pool, *s_place; /* the piece, 0: none; the loader's place */
 static uint64_t s_poolOf;
@@ -626,7 +626,7 @@ static int fetched(lua_State* L) /* host.fetched(as code or "clip", name, loudne
 		if (g->file_n == FILE_MISSING) lua_pushnil(L);
 		else {
 			lua_pushboolean(L, 0);
-			lua_pushstring(L, g->file_n == FILE_TOO_BIG ? "the file is too big (128 KB fit)" : g->file_n == FILE_NO_MEMORY ? "not enough memory" : "the file could not be read");
+			lua_pushstring(L, g->file_n == FILE_TOO_BIG ? "the file is too big (256 KB fit)" : g->file_n == FILE_NO_MEMORY ? "not enough memory" : "the file could not be read");
 			results = 3;
 		}
 	} else if (lua_type(L, 1) == LUA_TSTRING) { /* 1 it plays, 0 it cannot now */
