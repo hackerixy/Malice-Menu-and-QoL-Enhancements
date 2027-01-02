@@ -7,6 +7,9 @@
 #include <ps5/mdbg.h>
 
 #include <errno.h>
+#include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <netinet/in.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -284,7 +287,7 @@ static uint64_t debugger_base(void)
 	return base;
 }
 
-int main(void)
+static int run_diagnostics(void)
 {
 	notify("Malice Check v2 started. Preparing a diagnostic report...");
 	if (!open_report()) return 1;
@@ -353,5 +356,141 @@ int main(void)
 	char message[220];
 	snprintf(message, sizeof(message), "Malice Check saved and verified: /data/malice-check.log (%ld bytes)", report_bytes);
 	notify(message);
+	return 0;
+}
+
+/* Malice Remote Diagnostics: LAN-only HTTP UI, read-only except rerunning checks. */
+#define REMOTE_PORT 8787
+static const char remote_dashboard[] = "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"theme-color\" content=\"#10131b\"><title>Malice Remote Diagnostics</title><style>\n:root{color-scheme:dark;font-family:system-ui,-apple-system,sans-serif;background:#0b0e14;color:#edf1f7}*{box-sizing:border-box}body{margin:0;padding:22px;max-width:900px;margin:auto}.top{display:flex;align-items:center;gap:12px;margin:8px 0 22px}.mark{width:42px;height:42px;border-radius:13px;background:#c5ff45;color:#10131b;display:grid;place-items:center;font-weight:900;font-size:22px}h1{font-size:22px;margin:0}p{color:#9da8b8;margin:4px 0}.card{background:#151a24;border:1px solid #293142;border-radius:16px;padding:17px;margin:13px 0}.status{display:flex;align-items:center;justify-content:space-between;gap:10px}.pill{border-radius:99px;padding:6px 10px;background:#263142;color:#c5ff45;font-size:12px;font-weight:700}button{border:0;border-radius:12px;padding:13px 17px;background:#c5ff45;color:#10131b;font-weight:800;font-size:15px;width:100%;margin-top:12px}button:disabled{opacity:.5}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto;background:#090c11;border-radius:11px;padding:13px;color:#c9d4e5;font-size:12px;line-height:1.5}.muted{font-size:12px;color:#8490a3}.row{display:flex;justify-content:space-between;gap:12px;align-items:center}.dot{width:8px;height:8px;border-radius:50%;background:#f0b44d;display:inline-block;margin-right:7px}</style></head><body>\n<div class=\"top\"><div class=\"mark\">M</div><div><h1>Malice Remote Diagnostics</h1><p>PS5 local network console</p></div></div>\n<div class=\"card\"><div class=\"status\"><strong>PS5 diagnostic service</strong><span class=\"pill\" id=\"conn\">CONNECTING</span></div><p id=\"state\">Checking connection…</p><button id=\"run\">Run Malice Check</button><p class=\"muted\">Runs read-only diagnostics. It does not modify GTA VI memory.</p></div>\n<div class=\"card\"><div class=\"row\"><strong>Diagnostic report</strong><span class=\"muted\" id=\"updated\">Waiting for report</span></div><pre id=\"log\">Waiting for PS5 report…</pre><button id=\"refresh\" style=\"background:#293142;color:#edf1f7\">Refresh report</button></div>\n<p class=\"muted\">Only use on your trusted home network. Service listens on port 8787.</p>\n<script>\nconst $=id=>document.getElementById(id);let busy=false;\nasync function load(){try{let r=await fetch('/api/log',{cache:'no-store'});if(!r.ok)throw Error(r.status);let t=await r.text();$('log').textContent=t||'No report has been written yet.';$('conn').textContent='CONNECTED';$('state').textContent='PS5 is reachable over your local Wi-Fi.';$('updated').textContent='Updated '+new Date().toLocaleTimeString()}catch(e){$('conn').textContent='OFFLINE';$('state').textContent='Cannot reach the PS5 diagnostic service.'}}\n$('run').onclick=async()=>{if(busy)return;busy=true;$('run').disabled=true;$('run').textContent='Running diagnostics…';$('state').textContent='Diagnostic request sent. Keep this page open.';try{let r=await fetch('/api/run',{method:'POST',cache:'no-store'});let t=await r.text();if(!r.ok)throw Error(t);$('state').textContent='Diagnostic run finished.';await load()}catch(e){$('state').textContent='Run failed: '+e.message}finally{busy=false;$('run').disabled=false;$('run').textContent='Run Malice Check'}};\n$('refresh').onclick=load;load();setInterval(load,5000);\n</script></body></html>";
+
+static bool socket_send_all(int fd, const char *data, size_t length)
+{
+	while (length) {
+		ssize_t sent = send(fd, data, length, 0);
+		if (sent < 0 && errno == EINTR) continue;
+		if (sent <= 0) return false;
+		data += sent;
+		length -= (size_t)sent;
+	}
+	return true;
+}
+
+static void http_reply(int fd, int code, const char *reason, const char *type,
+                       const char *body, size_t length)
+{
+	char header[512];
+	int n = snprintf(header, sizeof(header),
+		"HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\n"
+		"Cache-Control: no-store\r\nConnection: close\r\n"
+		"X-Content-Type-Options: nosniff\r\n\r\n",
+		code, reason, type, length);
+	if (n > 0 && (size_t)n < sizeof(header)) {
+		(void)socket_send_all(fd, header, (size_t)n);
+		(void)socket_send_all(fd, body, length);
+	}
+}
+
+static void serve_log(int fd)
+{
+	FILE *f = fopen("/data/malice-check.log", "rb");
+	if (!f) {
+		const char *msg = "No diagnostic report yet. Press Run Malice Check.";
+		http_reply(fd, 200, "OK", "text/plain; charset=utf-8", msg, strlen(msg));
+		return;
+	}
+	char *buffer = malloc(256u * 1024u);
+	if (!buffer) {
+		fclose(f);
+		const char *msg = "Server memory allocation failed.";
+		http_reply(fd, 500, "Internal Server Error", "text/plain", msg, strlen(msg));
+		return;
+	}
+	size_t n = fread(buffer, 1, 256u * 1024u, f);
+	fclose(f);
+	http_reply(fd, 200, "OK", "text/plain; charset=utf-8", buffer, n);
+	free(buffer);
+}
+
+static int start_remote_server(void)
+{
+	int fd = socket(AF_INET, SOCK_STREAM, 0);
+	if (fd < 0) return -1;
+	int yes = 1;
+	(void)setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
+	struct sockaddr_in addr = {0};
+	addr.sin_family = AF_INET;
+	addr.sin_port = htons(REMOTE_PORT);
+	addr.sin_addr.s_addr = htonl(INADDR_ANY);
+	if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(fd, 4) != 0) {
+		say("remote dashboard: bind/listen failed on port %d errno=%d", REMOTE_PORT, errno);
+		close(fd);
+		return -1;
+	}
+	return fd;
+}
+
+static void print_network_addresses(void)
+{
+	struct ifaddrs *interfaces = NULL;
+	if (getifaddrs(&interfaces) != 0) {
+		say("remote dashboard: find PS5 IP manually in Settings > Network > Connection Status");
+		return;
+	}
+	for (struct ifaddrs *it = interfaces; it; it = it->ifa_next) {
+		if (!it->ifa_addr || it->ifa_addr->sa_family != AF_INET ||
+		    (it->ifa_flags & IFF_LOOPBACK)) continue;
+		struct sockaddr_in *a = (struct sockaddr_in *)it->ifa_addr;
+		char ip[INET_ADDRSTRLEN];
+		if (inet_ntop(AF_INET, &a->sin_addr, ip, sizeof(ip)))
+			say("PHONE DASHBOARD: http://%s:%d", ip, REMOTE_PORT);
+	}
+	freeifaddrs(interfaces);
+}
+
+int main(void)
+{
+	notify("Malice Remote Diagnostics starting...");
+	int server = start_remote_server();
+	if (server < 0) {
+		notify("Malice Remote: could not start Wi-Fi dashboard on port 8787.");
+		return run_diagnostics();
+	}
+	say("Malice Remote Diagnostics listening on port %d", REMOTE_PORT);
+	print_network_addresses();
+	notify("Malice Remote ready. Open the PS5 IP on your phone, port 8787.");
+	(void)run_diagnostics();
+
+	for (;;) {
+		struct sockaddr_in client_addr;
+		socklen_t client_len = sizeof(client_addr);
+		int client = accept(server, (struct sockaddr *)&client_addr, &client_len);
+		if (client < 0) {
+			if (errno == EINTR) continue;
+			say("remote dashboard: accept failed errno=%d", errno);
+			usleep(250000);
+			continue;
+		}
+		char request[4096];
+		ssize_t got = recv(client, request, sizeof(request) - 1, 0);
+		if (got > 0) {
+			request[got] = 0;
+			if (strncmp(request, "GET / ", 6) == 0 ||
+			    strncmp(request, "GET /index.html ", 16) == 0) {
+				http_reply(client, 200, "OK", "text/html; charset=utf-8",
+				           remote_dashboard, sizeof(remote_dashboard) - 1);
+			} else if (strncmp(request, "GET /api/log ", 13) == 0) {
+				serve_log(client);
+			} else if (strncmp(request, "POST /api/run ", 14) == 0) {
+				(void)run_diagnostics();
+				const char *msg = "{\\"ok\\":true,\\"state\\":\\"completed\\"}";
+				http_reply(client, 200, "OK", "application/json", msg, strlen(msg));
+			} else {
+				const char *msg = "Not found";
+				http_reply(client, 404, "Not Found", "text/plain", msg, strlen(msg));
+			}
+		}
+		close(client);
+	}
+	close(server);
 	return 0;
 }
