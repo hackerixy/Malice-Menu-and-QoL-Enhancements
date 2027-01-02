@@ -68,17 +68,21 @@ jobs:
             PLUGINS="$GITHUB_WORKSPACE/MalicePlugins" \
             MALICE_SRC="$GITHUB_WORKSPACE/MaliceMenu/src"
 
-      - name: Verify ELF outputs
+      - name: Verify ELFDR entry points and outputs
         run: |
           set -eu
           test -s MaliceLoader/MaliceLoader.elf
           test -s MaliceCheck/MaliceCheck.elf
           test -s MaliceCheck/MaliceElfDrTest.elf
-          file MaliceLoader/MaliceLoader.elf MaliceCheck/MaliceCheck.elf MaliceCheck/MaliceElfDrTest.elf
           for elf in MaliceLoader/MaliceLoader.elf MaliceCheck/MaliceCheck.elf MaliceCheck/MaliceElfDrTest.elf; do
+            file "$elf"
             readelf -h "$elf" | grep -q 'ELF64'
             readelf -h "$elf" | grep -q 'FreeBSD'
             readelf -h "$elf" | grep -q 'Advanced Micro Devices X86-64'
+            entry="$(readelf -h "$elf" | awk '/Entry point address:/ {print $4}')"
+            test -n "$entry"
+            test "$entry" != "0x0"
+            echo "$elf entry point: $entry"
           done
           readelf -s MaliceCheck/MaliceElfDrTest.elf | grep -Eq '[[:space:]]main$'
           mkdir -p dist
