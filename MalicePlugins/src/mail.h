@@ -5,7 +5,7 @@
 #ifndef PLUGIN_DIR /* the PC test has its own */
 #define PLUGIN_DIR "/data/malice/plugins"
 #endif
-#define PLUGIN_FILE_MOST 0x20000 /* 128 KB of text */
+#define PLUGIN_FILE_MOST 0x40000 /* 256 KB of text */
 #define PLUGIN_DATA_MOST 0x4000
 #define PLUGIN_FOUND 16
 enum { MAIL_SCAN = 1, MAIL_READ, MAIL_WRITE, MAIL_SWITCH, MAIL_LOG };
