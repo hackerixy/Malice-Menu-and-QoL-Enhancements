@@ -150,26 +150,8 @@ local function record_dispatch(message)
 	push_history(dispatch_history, message, 20)
 	persist()
 end
-local last_voice_stage
-local last_eta_voice_bucket
-local function play_voice_clip(name)
-	malice.run(function()
-		local ok, result = pcall(malice.play, "audio/" .. name, 0.88)
-		if not ok then malice.log("EMS voice clip failed: %s", tostring(result)) end
-	end)
-end
 local function announce_voice_stage(stage)
-	if last_voice_stage == stage then return end
-	last_voice_stage = stage
-	last_eta_voice_bucket = nil
-	local clips = {
-		["En route"] = "dispatch.wav",
-		["On scene"] = "on_scene.wav",
-		["Transporting"] = "transport.wav",
-		["At hospital"] = "hospital.wav",
-	}
-	local clip = clips[stage]
-	if clip then play_voice_clip(clip) end
+	-- Voice assets removed to keep this plugin lightweight; radio HUD and alerts remain active.
 end
 
 local function queue_radio_alert(priority, message)
@@ -637,7 +619,6 @@ local function deploy_backup_medics()
 		end
 		malice.notify(added > 0 and ("Backup medical team deployed: %d additional medic(s)."):format(added)
 			or "Backup team could not be spawned. Check available ped models and plugin log.")
-		if added > 0 then play_voice_clip("backup.wav") end
 	end)
 end
 
@@ -710,8 +691,6 @@ end
 local function remove_incident()
 	if incident and incident.mark then incident.mark:remove() end
 	incident = nil
-	last_voice_stage = nil
-	last_eta_voice_bucket = nil
 end
 
 local function radio_log(message)
@@ -730,7 +709,6 @@ local function broadcast_radio(message)
 	radio_log(("TX %s | %s"):format(channel, message))
 	malice.notify("EMS radio [%s]: %s", channel, message)
 	if tostring(message):find("Patient critical", 1, true) then
-		play_voice_clip("critical.wav")
 	end
 end
 
@@ -819,7 +797,6 @@ local function request_call()
 	malice.notify("DISPATCH OFFER: %s near %s. %d nearby calls. D-pad UP/DOWN selects; RIGHT accepts; LEFT declines.",
 		priority, street, #candidates)
 	malice.sound("good")
-	play_voice_clip("incoming.wav")
 end
 
 local next_dispatch_at = 0
@@ -861,7 +838,6 @@ local function accept_call()
 	award_xp(20, "Dispatch assignment")
 	set_status(2)
 	announce_voice_stage("En route")
-	last_eta_voice_bucket = nil
 	persist()
 	malice.send("malice-medical:dispatch", ("EMS-%02d"):format(unit_number), incident.ped, incident.priority)
 	broadcast_radio(("Dispatch assigned: %s | %s. Proceed to patient."):format(incident.complaint, incident.priority))
@@ -2748,20 +2724,6 @@ malice.every(0.05, function()
 		patient_row:set("%s | %.0f m", incident.stage, distance(incident.ped))
 	elseif not incident then
 		patient_row:set("No active patient")
-	end
-end)
-
-malice.every(30, function()
-	if not on_duty or not incident or not alive(incident.ped)
-		or (incident.stage ~= "En route" and incident.stage ~= "Transporting") then
-		last_eta_voice_bucket = nil
-		return
-	end
-	local eta = estimate_call_eta()
-	if eta and eta >= 1 and eta <= 5
-		and (last_eta_voice_bucket == nil or eta < last_eta_voice_bucket) then
-		last_eta_voice_bucket = eta
-		play_voice_clip(("eta_%d.wav"):format(eta))
 	end
 end)
 
